@@ -261,9 +261,14 @@ It is also possible to build your own [custom images](/Sandboxes/Templates) to c
 
 For maximum performance, Blaxel sandboxes store part of their filesystem in memory. The base of the filesystem (the user-supplied image) is stored as read-only files on host storage using a highly efficient format called [EROFS (Extendable Read-Only File System)](https://en.wikipedia.org/wiki/EROFS). On top of the read-only base, a writable layer lives entirely in the sandbox's RAM using `tmpfs`. [OverlayFS](https://en.wikipedia.org/wiki/OverlayFS) serves as orchestrator, directing reads to the EROFS base and writes to the in-memory `tmpfs` filesystem.
 
-Due to this, Blaxel sandboxes reserve, when possible, approximately 50% of the available memory for the `tmpfs` filesystem. More information on our implementation is available in this [blog post](https://blaxel.ai/blog/how-to-slash-sandbox-memory-usage-by-75-using-overlayfs).
+The size of the `tmpfs` layer is a ceiling, not a reservation: it uses memory only for the files you actually write, and those files share the sandbox's memory with your processes. More information on our implementation is available in this [blog post](https://blaxel.ai/blog/how-to-slash-sandbox-memory-usage-by-75-using-overlayfs).
 
-Use [volumes](/Sandboxes/Volumes) or [Agent Drive](/Agent-drive/Overview) when data needs to live at a specific mount path or persist independently from the sandbox lifecycle. Volumes require deleting and recreating the sandbox first, while drives can be hot-mounted/-unmounted. Both are slower than the local sandbox filesystem. Refer to our [blog post on choosing the right storage for your Blaxel agents](https://blaxel.ai/blog/choose-the-right-storage-for-your-blaxel-agents) for more information.
+* On [Carbon](/Infrastructure/Gens), the writable layer can grow to 80% of the sandbox's memory by default (at least 512 MB, or 256 MB for sandboxes under 2 GB of memory). Set `diskPercent` in the sandbox runtime, between 10 and 95, to change that share. It is fixed when the sandbox is created. `/dev/shm` and `/run` are separate in-memory mounts that can each grow to half of the sandbox's memory.
+* On Mark 3.0, approximately 50% of the available memory is given to the `tmpfs` layer when possible.
+
+Because the filesystem lives in memory, it is part of the sandbox's memory state: it survives standby, and on Carbon it is captured when you [snapshot or fork](/Sandboxes/Fork) a sandbox.
+
+Use [volumes](/Sandboxes/Volumes) or [Agent Drive](/Agent-drive/Overview) when data needs to live at a specific mount path or persist independently from the sandbox lifecycle. Volumes require deleting and recreating the sandbox first, while drives can be hot-mounted/-unmounted. Both are slower than the local sandbox filesystem. Agent Drive is not yet available on Carbon. Refer to our [blog post on choosing the right storage for your Blaxel agents](https://blaxel.ai/blog/choose-the-right-storage-for-your-blaxel-agents) for more information.
 
 ### Ports
 
