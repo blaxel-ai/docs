@@ -263,8 +263,7 @@ For maximum performance, Blaxel sandboxes store part of their filesystem in memo
 
 The size of the `tmpfs` layer is a ceiling, not a reservation: it uses memory only for the files you actually write, and those files share the sandbox's memory with your processes. More information on our implementation is available in this [blog post](https://blaxel.ai/blog/how-to-slash-sandbox-memory-usage-by-75-using-overlayfs).
 
-* On [Carbon](/Infrastructure/Gens), the writable layer can grow to 80% of the sandbox's memory by default (at least 512 MB, or 256 MB for sandboxes under 2 GB of memory). Set `diskPercent` in the sandbox runtime, between 10 and 95, to change that share. It is fixed when the sandbox is created. `/dev/shm` and `/run` are separate in-memory mounts that can each grow to half of the sandbox's memory.
-* On Mark 3.0, approximately 50% of the available memory is given to the `tmpfs` layer when possible.
+On [Carbon](/Infrastructure/Gens), the writable layer can grow to 80% of the sandbox's memory by default (at least 512 MB, or 256 MB for sandboxes under 2 GB of memory). Set `diskPercent` in the sandbox runtime, between 10 and 95, to change that share. It is fixed when the sandbox is created. `/dev/shm` and `/run` are separate in-memory mounts that can each grow to half of the sandbox's memory. On Mark 3.0, approximately 50% of the available memory is given to the `tmpfs` layer when possible.
 
 Because the filesystem lives in memory, it is part of the sandbox's memory state: it survives standby, and on Carbon it is captured when you [snapshot or fork](/Sandboxes/Fork) a sandbox.
 
