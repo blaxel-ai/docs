@@ -109,11 +109,15 @@ export function anchorsOf(page) {
 // ---------------------------------------------------------------------------
 // Rendering
 
+function oneLine(text) {
+  return text.replace(/\s*\r?\n\s*/g, ' ');
+}
+
 // Markdown that must stay literal in MDX: braces start expressions, angle
 // brackets start tags, and a pipe ends a table cell. Code spans keep their
 // text, but a pipe still ends the cell there.
 export function escapeCell(text) {
-  return text
+  return oneLine(text)
     .split(/(`[^`]*`)/)
     .map((part, i) =>
       i % 2 === 1
@@ -129,7 +133,7 @@ export function escapeCell(text) {
 }
 
 function codeSpan(text) {
-  return '`' + text.replace(/\|/g, '\\|') + '`';
+  return '`' + oneLine(text).replace(/\|/g, '\\|') + '`';
 }
 
 function pageTitle(path) {
@@ -147,7 +151,7 @@ function docsLink(url) {
   if (url.startsWith(DOCS_ORIGIN + '/')) {
     const path = url.slice(DOCS_ORIGIN.length).replace(/\.mdx?$/, '');
     const [page, hash] = path.split('#');
-    const title = pageTitle(page.slice(1)) ?? page.slice(1);
+    const title = escapeCell(pageTitle(page.slice(1)) ?? page.slice(1));
     return '[' + title + '](' + page + (hash ? '#' + hash : '') + ')';
   }
   return '[' + url.replace(/^https?:\/\//, '') + '](' + url + ')';
@@ -255,7 +259,14 @@ export function apply(page, tables) {
 export function checkStructure(page) {
   const problems = [];
   for (const surface of SURFACES) {
-    if (!section(page, surface.key)) problems.push('the page needs exactly one ' + surface.key + ' block between its BEGIN and END GENERATED markers');
+    const s = section(page, surface.key);
+    if (!s) {
+      problems.push('the page needs exactly one ' + surface.key + ' block between its BEGIN and END GENERATED markers');
+      continue;
+    }
+    for (const line of page.slice(s.start, s.end).split('\n')) {
+      if (line.trim() && !/^\|.*\|$/.test(line)) problems.push('the ' + surface.key + ' block has a line that is not a table row: ' + line.slice(0, 80));
+    }
   }
   const seen = new Set();
   for (const id of anchorsOf(page)) {

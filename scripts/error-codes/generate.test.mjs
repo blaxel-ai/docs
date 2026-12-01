@@ -103,6 +103,21 @@ test('cells keep braces, angle brackets and pipes literal', () => {
   assert.equal(escapeCell('Send {"a": 1} as <token> | not `{x} | <y>`'), 'Send \\{"a": 1\\} as &lt;token&gt; \\| not `{x} \\| <y>`');
 });
 
+test('a registry text over several lines stays in one row', () => {
+  const multiline = registry(
+    'sandbox-api',
+    entry('PROCESS_EXITED_BEFORE_PORTS', { message: 'process exited; last output:\n{output}', action: 'Read the output\nat the end.', extra_fields: ['a\nb'] }),
+  );
+  const page = render({ 'sandbox-api': multiline });
+  assert.deepEqual(checkStructure(page), []);
+  assert.match(page, /^\| <span id="process-exited-before-ports"><\/span>.*\| `process exited; last output: {output}` The body also carries `a b`\. \| Read the output at the end\.<br \/>.* \|$/m);
+});
+
+test('the check reports a generated row split across lines', () => {
+  const page = render({ 'sandbox-api': sandbox }).replace('went wrong', 'went\nwrong');
+  assert.ok(checkStructure(page).some((p) => p.startsWith('the sandbox-api block has a line that is not a table row')));
+});
+
 test('the committed page is well formed', () => {
   const page = readFileSync(PAGE_PATH, 'utf8');
   assert.deepEqual(checkStructure(page), []);
