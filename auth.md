@@ -39,7 +39,7 @@ Current behavior to plan around:
 3. You run unattended (CI, backend, scheduled job) and a workspace admin created a service account for you: use [service account client credentials](#service-account-client-credentials).
 4. None of the above: use the [API key fallback](#api-key-fallback).
 
-Prefer short-lived OAuth tokens (methods 1 to 3). Never ask the user to paste a password, client secret or API key into the conversation. Ask them to set an environment variable in your runtime instead.
+Prefer short-lived OAuth tokens (methods 1 to 3). Never ask the user to paste a password, client secret or API key into the conversation. Ask them to set an environment variable in your runtime instead. Why OAuth and not API keys: https://docs.blaxel.ai/Security/OAuth-vs-API-keys
 
 ## Step 3: Get a credential
 
