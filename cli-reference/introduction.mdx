@@ -58,6 +58,53 @@ Blaxel CLI (`bl`) is a command line tool to interact with the Blaxel APIs.
   </Accordion>
 </AccordionGroup>
 
+## Uninstall
+
+[`bl uninstall`](/cli-reference/commands/bl_uninstall) undoes `bl setup`. It removes the Blaxel skills and MCP servers from the coding agents on your machine, and turns off their automatic updates so upgrades and the installer do not add them back. Run it before you remove the CLI. Check what it removes, then remove it:
+
+```shell
+bl uninstall --dry-run
+bl uninstall
+```
+
+It removes only what Blaxel added and nobody changed since, and lists anything it keeps. In a terminal, it asks first. Without a terminal, for example when a coding agent runs it, add `--yes`. Run `bl setup` to add everything back.
+
+`bl uninstall` does not delete `bl` itself. It ends by printing the commands that remove the CLI from your machine. For a default install, they are:
+
+<AccordionGroup>
+  <Accordion title="Homebrew" icon="beer-mug-empty">
+    Remove the formula and its tap:
+
+    ```shell
+    brew uninstall blaxel
+    brew untap blaxel-ai/blaxel
+    ```
+  </Accordion>
+
+  <Accordion title="Installer on macOS and Linux" icon="terminal">
+    Remove the CLI and its shell completions:
+
+    ```shell
+    rm ~/.local/bin/bl ~/.local/bin/blaxel
+    rm -f ~/.zsh/completions/_bl ~/.local/share/bash-completion/completions/bl ~/.config/fish/completions/bl.fish
+    ```
+
+    Then delete the lines under `# Added by the Blaxel installer` in your shell profile, such as `~/.zshrc` or `~/.bashrc`.
+  </Accordion>
+
+  <Accordion title="Installer on Windows" icon="windows">
+    Remove the CLI folder and take it off your `Path`:
+
+    ```powershell
+    $dir = "$env:LOCALAPPDATA\blaxel"
+    Remove-Item -Recurse -LiteralPath $dir
+    [Environment]::SetEnvironmentVariable('Path', (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') | Where-Object { $_ -ne $dir }) -join ';', 'User')
+    ```
+  </Accordion>
+</AccordionGroup>
+
+To delete your Blaxel logins and settings as well, remove `~/.blaxel` (`$HOME\.blaxel` on Windows).
+
 ## Shell autocompletion
 
 On macOS and Linux, the installer sets up autocompletion for your current shell if you use zsh, bash, or fish. To set it up yourself, or for PowerShell, run one of the following:
