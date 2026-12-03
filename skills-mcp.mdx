@@ -413,6 +413,17 @@ Blaxel also lets you deploy and host your [own MCP servers](/Functions/Overview)
 | Per deployed MCP server | `https://run.blaxel.ai/{workspace}/functions/{server-name}/mcp` | Call tools exposed by an MCP server deployed by you | Fixed so long as the function's name is unchanged |
 | Per deployed sandbox | `https://<SANDBOX_BASE_URL>/mcp` | Let an agent operate a sandbox deployed by you | Tied to the sandbox's `name`; fixed across standby/resume. |
 
+## Uninstall
+
+To remove the Blaxel skills and MCP servers that the installer or `bl setup` added to your coding agents, run [`bl uninstall`](/cli-reference/commands/bl_uninstall). Check what it removes, then remove it:
+
+```shell
+bl uninstall --dry-run
+bl uninstall
+```
+
+It keeps anything you changed, and stops upgrades from adding the skills and MCP servers back. Without a terminal, add `--yes`. To remove the Blaxel CLI too, see [Uninstall the CLI](/cli-reference/introduction#uninstall).
+
 ## llms-full.txt
 
 A compiled text document of the entire documentation, formatted for LLMs. Copy and paste it directly into your coding assistant's prompt:
