@@ -151,7 +151,7 @@ The server advertises its authorization server at `https://signin.blaxel.ai`. It
 
 ##### Authentication headers
 
-For clients without OAuth support, provide your [API key](/Security/Access-tokens) in the `Authorization` header. If your user has access to multiple workspaces, include the workspace header as well.
+For clients without OAuth support, provide your [API key](/Security/Access-tokens) in the `Authorization` header. If your user has access to multiple workspaces, include the workspace header as well. To see why OAuth is safer for agents, read [Use OAuth instead of API keys for agents](/Security/OAuth-vs-API-keys).
 
 - Required: `Authorization: Bearer <APIKEY>`
 - Optional (multi-workspace): `X-Blaxel-Workspace: <WORKSPACE_NAME_OR_ID>`

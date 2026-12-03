@@ -1,0 +1,67 @@
+---
+title: 'Use OAuth instead of API keys for agents'
+sidebarTitle: 'OAuth vs API keys'
+description: 'Learn why AI agents should sign in to Blaxel with OAuth instead of API keys, what OAuth does not cover yet, and which method to use on your machine, in MCP clients and in CI.'
+---
+
+AI agents can reach Blaxel with an API key, but then the agent holds a long-lived secret that can leak through anything it reads or writes. Sign agents in with OAuth instead, and keep API keys for clients that support nothing else.
+
+## Why API keys are risky for agents
+
+- An API key works until someone deletes it. Unless an expiry is set when the key is created, it never expires.
+- A personal API key reaches every [workspace](/Security/Workspace-access-control) your account belongs to, with your role in each one.
+- An agent can only use a key it can read. Keys end up in prompts, `.env` files, MCP configuration files, shell history and logs. Running `bl login` with `BL_API_KEY` set also copies the key into `~/.blaxel/config.yaml`.
+- Anything that reaches the agent's context can reach the key. A prompt injection, a shared transcript or a leaked log gives full access until you find and delete the key.
+
+## What OAuth gives you
+
+- Short-lived tokens. Access tokens from `bl login` and from service account client credentials expire after 2 hours.
+- Browser sign-in with your usual login method, including [SSO](/Security/SSO-Directory-sync) and [multi-factor authentication](/Security/Domain-capture#multi-factor-authentication) when your account uses them. You confirm each CLI login in the browser, and you approve each MCP client before it gets access.
+- Nothing to paste into the agent. The CLI saves its tokens and refreshes them, and the Blaxel SDKs reuse the same session. MCP clients run the sign-in themselves, so no key goes in their configuration.
+- Service accounts for automation. A [service account](/Security/Service-accounts) belongs to one workspace, has its own role, and exchanges its client ID and client secret for a 2-hour token. It does not depend on any one person's account.
+
+## Current limits
+
+OAuth reduces what can leak, but some gaps remain today:
+
+- `bl login` saves a refresh token in `~/.blaxel/config.yaml`. The CLI creates this file readable only by your user, but any process that runs as you, including an agent, can read it. The refresh token outlives the 2-hour access tokens and is reused to get new ones.
+- A `bl login` session reaches every workspace your account belongs to, like a personal API key. Use a service account for work that should stay in one workspace.
+- `bl logout` removes the saved credentials from your machine. It does not revoke the refresh token on the server, so a copy taken before you log out keeps working.
+
+Treat `~/.blaxel/config.yaml` like a password: do not commit it, share it or copy it into a sandbox.
+
+## Choose a method
+
+| Where the agent runs | Method | How |
+| --- | --- | --- |
+| Your machine, with a coding agent | CLI login | Run `bl login`. The CLI and the SDKs use the saved session. |
+| An MCP client such as Claude, Codex or Cursor | MCP OAuth | Connect the client to `https://api.blaxel.ai/v0/mcp` and sign in when it asks. See [Blaxel Skills and MCP](/skills-mcp). |
+| CI, servers and scheduled jobs | Service account client credentials | Set `BL_CLIENT_CREDENTIALS` to the base64 encoding of `client_id:client_secret`, and `BL_WORKSPACE` to the workspace name. |
+| A client that supports none of the above | API key | Use a [service account](/Security/Service-accounts) API key with an expiry, kept in the client's secret store. |
+
+In CI, store the encoded client credentials as a secret and pass them to the job as environment variables. For example, in GitHub Actions:
+
+```yaml
+env:
+  BL_WORKSPACE: my-workspace
+  BL_CLIENT_CREDENTIALS: ${{ secrets.BL_CLIENT_CREDENTIALS }}
+```
+
+<Note>
+  The Blaxel SDKs use `BL_API_KEY` or `BL_CLIENT_CREDENTIALS` from the environment before your `bl login` session. After you switch to OAuth, remove old `BL_API_KEY` values from your shell profile and `.env` files.
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="Access tokens" icon="key" href="/Security/Access-tokens">
+    Create and use OAuth tokens and API keys.
+  </Card>
+  <Card title="Service accounts" icon="robot" href="/Security/Service-accounts">
+    Give automation its own identity and role in one workspace.
+  </Card>
+  <Card title="auth.md" icon="file-lines" href="/auth">
+    Read the sign-in guide written for AI agents.
+  </Card>
+  <Card title="Blaxel Skills and MCP" icon="plug" href="/skills-mcp">
+    Connect coding agents to Blaxel with OAuth sign-in.
+  </Card>
+</CardGroup>
