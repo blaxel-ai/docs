@@ -1211,14 +1211,6 @@ components:
           default: true
         integrationConnections:
           $ref: '#/components/schemas/IntegrationConnectionsList'
-        oauthSignIn:
-          type: boolean
-          description: Let MCP clients sign in with their Blaxel account (OAuth 2.1)
-            instead of an API key. API keys are refused on such a server. Only for
-            MCP Hub servers that support it, on mk3 generation with a region set.
-            Cannot be combined with public.
-          example: false
-          default: false
         policies:
           $ref: '#/components/schemas/PoliciesList'
         public:
@@ -1842,7 +1834,7 @@ components:
         diskPercent:
           type: integer
           description: Percentage of VM RAM allocated for disk storage (tmpfs overlay).
-            Valid range 10-95, default 50. Only applies to mk3.1 (microVM) generation.
+            Valid range 10-95, default 80. Only applies to mk3.1 (microVM) generation.
           example: 80
         envs:
           type: array
@@ -2071,10 +2063,6 @@ components:
           name:
             type: string
             description: Name of the artifact
-          oauthSignIn:
-            type: boolean
-            description: If the artifact lets MCP clients sign in with their Blaxel
-              account (OAuth 2.1)
           transport:
             type: string
             description: Transport compatibility for the MCP, can be "websocket" or
@@ -2864,6 +2852,22 @@ components:
             secrets. Use destinations ["*"] for global rules that apply to all destinations.
           items:
             $ref: '#/components/schemas/ProxyTarget'
+    ProxyStandby:
+      type: object
+      description: 'Standby behavior applied by the platform proxy while a matching
+        request waits on its upstream response headers. Preview: requires the sandbox-standby
+        feature on the workspace (listed by GET /features once enabled).'
+      properties:
+        afterSeconds:
+          type: integer
+          description: Seconds a matching request must wait on its upstream response
+            before the sandbox is put in standby. Defaults to 1.
+          example: 1
+        enabled:
+          type: boolean
+          description: Whether to put the sandbox in standby while a matching request
+            waits on its upstream response
+          example: true
     ProxyTarget:
       type: object
       description: Routing rule that injects headers and body fields into requests
@@ -2899,6 +2903,8 @@ components:
           additionalProperties:
             type: string
           example: '{"stripe-key": "sk-live-abc123..."}'
+        standby:
+          $ref: '#/components/schemas/ProxyStandby'
     PublicIp:
       type: object
       properties:
@@ -2966,6 +2972,13 @@ components:
       type: object
       description: Repository
       properties:
+        linkedBy:
+          type: string
+          description: User who linked this GitHub repository. Set by the server once
+            it has checked that this user can reach the repository through the Blaxel
+            GitHub App; pushes to the repository only deploy an agent whose link has
+            one. Any value sent by a client is ignored.
+          readOnly: true
         type:
           type: string
           description: Repository type
@@ -3139,6 +3152,8 @@ components:
             based on TTL and lifecycle policies. Only present for sandboxes with lifecycle
             configured.
           readOnly: true
+        forkedFrom:
+          $ref: '#/components/schemas/SandboxForkOrigin'
         lastUsedAt:
           type: string
           description: Last time the sandbox was used (read-only, managed by the system)
@@ -3320,8 +3335,8 @@ components:
           description: URL of the definition
     SandboxError:
       type: object
-      description: Error response returned by the CreateSandbox endpoint with extended
-        details about the failure
+      description: Error response returned by the CreateSandbox and ForkSandbox endpoints
+        with extended details about the failure
       properties:
         code:
           type: string
@@ -3360,6 +3375,22 @@ components:
       required:
       - code
       - message
+    SandboxForkOrigin:
+      type: object
+      description: 'The sandbox (and snapshot, when there was one) a forked sandbox
+        was created from. It is a link kept for context: the fork does not depend
+        on either, and both may have been deleted since.'
+      properties:
+        sandbox:
+          type: string
+          description: Name of the sandbox the fork was created from. For a fork of
+            a snapshot, the sandbox that snapshot was captured from.
+          example: my-sandbox
+        snapshotId:
+          type: string
+          description: Identifier of the snapshot the fork was created from. Empty
+            when the fork copied the source sandbox's live state directly.
+          example: snap_abc123
     SandboxForkRequest:
       type: object
       description: Request body for forking a sandbox into an application. Creates
@@ -3533,7 +3564,7 @@ components:
           type: integer
           description: Maximum share of the sandbox memory its filesystem can use,
             in percent (10-95). The filesystem is held in memory, so files written
-            count against the sandbox memory. Defaults to 50. mk3.1 only. Immutable
+            count against the sandbox memory. Defaults to 80. mk3.1 only. Immutable
             after creation.
           example: 80
         envs:
@@ -3580,6 +3611,14 @@ components:
           example: 4096
         ports:
           $ref: '#/components/schemas/Ports'
+        resolvedImage:
+          type: string
+          description: Build the image resolved to when the sandbox was created, as
+            the image with its tag replaced by the build tag, followed by the build
+            digest when one is recorded. Set by the platform at creation and kept
+            while the instance runs; a value sent by a client is ignored.
+          readOnly: true
+          example: blaxel/base-image:2026-11-10-4f2c1a
         standbyGracePeriodSeconds:
           type: integer
           description: 'Seconds the sandbox gets after a SIGUSR2 to prepare before
@@ -3939,15 +3978,35 @@ components:
       type: object
       description: Workspace secret, referenced from proxy routing as {{SECRET:name}}.
         Values are write-only and can never be read back. Every upsert stores a new
-        immutable version and the latest one is resolved at runtime.
+        immutable version and the latest one is resolved at runtime, only for requests
+        to its destinations.
       properties:
         createdAt:
           type: string
           description: The date and time when the secret was first created
           readOnly: true
+        destinations:
+          type: array
+          description: 'Destinations the secret resolves for, same syntax as routing
+            destinations: a host, optionally followed by a path glob. The secret is
+            never substituted toward any other destination.'
+          items:
+            type: string
+          example: '["api.stripe.com", "api.example.com/v1/*"]'
         name:
           type: string
           description: Case-sensitive secret name
+        status:
+          type: string
+          description: Delivery of the latest change to every region. Absent once
+            every region applied it; PENDING while a region has not yet; DEGRADED
+            when a region has been behind for more than 15 minutes; DELETING for a
+            deleted secret not yet removed from every region.
+          enum:
+          - PENDING
+          - DEGRADED
+          - DELETING
+          readOnly: true
         updatedAt:
           type: string
           description: The date and time of the latest version
@@ -3957,6 +4016,7 @@ components:
           description: Secret value. Write-only, never returned by the API
       required:
       - name
+      - destinations
     Status:
       type: string
       description: Deployment status of a resource deployed on Blaxel
@@ -5659,6 +5719,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Drive'
           description: successful operation
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Request - Invalid drive, such as a missing spec or a region
+            that does not hold drives
         "401":
           description: Unauthorized
       security:
@@ -8661,25 +8728,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/SandboxError'
           description: Bad request - Invalid fork parameters
         "404":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/SandboxError'
           description: Not found - Source sandbox does not exist
         "409":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/SandboxError'
           description: Conflict - Target sandbox already exists (only for type sandbox)
         "500":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/SandboxError'
           description: Internal server error
       security:
       - OAuth2:
@@ -9790,6 +9857,19 @@ paths:
         required: true
         schema:
           type: string
+      - description: Also revoke every service account this one created, directly
+          or through the service accounts it created, and every API key those service
+          accounts created or own. Use it to end all access that started from a leaked
+          credential. Safe to repeat if a call fails partway. Run it on the service
+          account itself rather than after a plain delete, since the API keys of a
+          service account that is already deleted can no longer be found. On a service
+          account that provisions others, such as one used by CI or infrastructure
+          as code, it also revokes every service account that one ever created.
+        in: query
+        name: cascade
+        required: false
+        schema:
+          type: boolean
       responses:
         "200":
           content:
@@ -9808,6 +9888,21 @@ paths:
                   name:
                     description: Service account name
                     type: string
+                  revoked:
+                    description: Only with cascade. What was revoked along with this
+                      service account.
+                    properties:
+                      api_keys:
+                        description: IDs of the revoked API keys
+                        items:
+                          type: string
+                        type: array
+                      service_accounts:
+                        description: Client IDs of the revoked service accounts
+                        items:
+                          type: string
+                        type: array
+                    type: object
                   updated_at:
                     description: Last update timestamp
                     type: string
