@@ -13,6 +13,20 @@ A snapshot captures the state of a sandbox at a point in time: its filesystem, i
 
 A snapshot outlives the sandbox it was captured from: it stays usable, and forkable, after that sandbox is deleted.
 
+## Requirements and limitations
+
+Snapshots, restore, and forking require sandboxes running on [Carbon (`mk3.1`)](/Infrastructure/Gens). They are not available for sandboxes running on Mark 3.0 (`mk3.0`).
+
+Sandboxes configured with a [dedicated egress gateway](/Infrastructure/Dedicated-egress-gateways) (`network.egress`), custom `vpc`, or custom `network.subnet` currently run on Mark 3.0. On those sandboxes:
+
+- The **Snapshots** tab is hidden in the Blaxel Console
+- Creating a snapshot or running a snapshot-backed fork returns an HTTP `502` error
+- Direct sandbox forks are not supported and do not preserve dedicated egress configuration
+
+Check which generation a sandbox runs on by reading its `nodeGeneration` field (`mk3.1` or `mk3.0`) from `GET /v0/sandboxes/{name}` or the SDK.
+
+Even in a workspace with dedicated egress gateways enabled, sandboxes created with the default network configuration (without `network.egress`, custom `vpc`, custom `network.subnet`, or Mark 3.0 persistent volumes) still run on Carbon (`mk3.1`) in Carbon-enabled regions unless the workspace is pinned to Mark 3.0.
+
 ## Create a snapshot
 
 Capture a snapshot from the sandbox you want to checkpoint. Snapshot names are unique within a sandbox, and creating a snapshot with a name the sandbox already uses fails with a `409` error. Every snapshot also gets an `id`, unique across your workspace, which the operations that do not go through the sandbox take instead of the name.
@@ -292,7 +306,7 @@ curl -X POST https://api.blaxel.ai/v0/snapshots/$SNAPSHOT_ID/fork \
 
 Set `targetType` to `application` to start an [application](/Applications/Overview) from the snapshot instead of a sandbox.
 
-When the source sandbox still exists, the fork also inherits what the snapshot does not carry, such as environment variables, lifecycle policies, and network configuration. When the source sandbox is gone, the fork runs with the configuration stored on the snapshot.
+When the source sandbox still exists, the fork also inherits what the snapshot does not carry, such as environment variables and lifecycle policies. Dedicated egress gateway configuration is not supported or preserved on forked sandboxes. When the source sandbox is gone, the fork runs with the configuration stored on the snapshot.
 
 ### Fork with new environment variables
 

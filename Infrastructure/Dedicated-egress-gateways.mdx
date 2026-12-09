@@ -9,6 +9,7 @@ tag: 'private preview'
   - It is only available for sandboxes.
   - Egress gateway assignment is only possible at sandbox creation time.
   - Egress gateway removal is only possible by deleting the corresponding sandbox.
+  - Sandboxes with a dedicated egress gateway run on [Mark 3.0](/Infrastructure/Gens) infrastructure and do not support [snapshots or forking](/Sandboxes/Fork).
 
   For more information, [contact us on Discord](https://discord.gg/CsWKUZUHFQ) or [request access](https://blaxel.ai/contact?message=I%20want%20to%20get%20preview%20access%20to%20dedicated%20egress%20IPs%20for%20the%20following%20use%20case%3A).
 </Note>
@@ -93,3 +94,24 @@ asyncio.run(main())
 ```
 
 </CodeGroup>
+
+## Compatibility with snapshots and forking
+
+Sandboxes configured with a dedicated egress gateway (`network.egress`), custom `vpc`, or custom `network.subnet` currently run on [Mark 3.0](/Infrastructure/Gens) (`mk3.0`) rather than Carbon (`mk3.1`).
+
+Because [snapshots, restore, and forking](/Sandboxes/Fork) require Carbon (`mk3.1`), those operations are not supported on sandboxes using dedicated egress gateways:
+
+- The **Snapshots** tab is hidden for those sandboxes in the Blaxel Console
+- Creating a snapshot or running a snapshot-backed fork returns an HTTP `502` error
+- Direct sandbox forks are not supported and do not preserve dedicated egress configuration
+
+Workspaces with dedicated egress gateways enabled can still snapshot and fork sandboxes created with the default network configuration (without `network.egress`, custom `vpc`, custom `network.subnet`, or Mark 3.0 persistent volumes) in Carbon-enabled regions, unless the workspace is pinned to Mark 3.0. Check a sandbox's `nodeGeneration` field (`mk3.1` or `mk3.0`) on `GET /v0/sandboxes/{name}` or through the SDK to verify which generation it runs on.
+
+<CardGroup cols={2}>
+  <Card title="Snapshots and forking" icon="copy" href="/Sandboxes/Fork">
+    Create point-in-time snapshots of Carbon sandboxes, roll them back, and fork them.
+  </Card>
+  <Card title="Infrastructure generations" icon="cube" href="/Infrastructure/Gens">
+    Compare Carbon (Mark 3.1) and Mark 3.0 feature support.
+  </Card>
+</CardGroup>
