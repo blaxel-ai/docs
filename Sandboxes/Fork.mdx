@@ -13,6 +13,22 @@ A snapshot captures the state of a sandbox at a point in time: its filesystem, i
 
 A snapshot outlives the sandbox it was captured from: it stays usable, and forkable, after that sandbox is deleted.
 
+## What a snapshot and a fork contain
+
+A **snapshot** is a complete copy of a sandbox at one point in time. It has no options: it always holds the filesystem, the memory and running processes, and every ephemeral volume of the sandbox (a volume with `type: ephemeral` in `spec.volumes`).
+
+A **fork** is a new sandbox started from a running sandbox or from a snapshot. By default, it is an exact copy of its source. You can change three things when you fork. A direct fork and a fork from a snapshot accept the same options:
+
+| Option | Default | What you can change |
+|--------|---------|---------------------|
+| `envs` | The source's environment variables | Set or add variables. See [Fork with new environment variables](#fork-with-new-environment-variables) |
+| `lifecycle` | The source's expiration policies, `ttl` and `expires` | Replace the expiration policies, `ttl` and `expires` with your own policies: the fork keeps none of the source's. See [Fork with an expiration policy](#fork-with-an-expiration-policy) |
+| `volumes` | A copy of every ephemeral volume | Keep only some ephemeral volumes, or none. See [Fork with fewer ephemeral volumes](#fork-with-fewer-ephemeral-volumes) |
+
+Everything else comes from the source: the image, the memory size, the ports, the region and the persistent volumes.
+
+A fork gets its own copy of each ephemeral volume it keeps. Writes in the fork do not reach the source, and writes in the source do not reach the fork.
+
 ## Create a snapshot
 
 Capture a snapshot from the sandbox you want to checkpoint. Snapshot names are unique within a sandbox, and creating a snapshot with a name the sandbox already uses fails with a `409` error. Every snapshot also gets an `id`, unique across your workspace, which the operations that do not go through the sandbox take instead of the name.
@@ -181,9 +197,9 @@ You can also restore from the Blaxel console: open your sandbox, go to the **Sna
 
 ## Fork a sandbox
 
-Forking creates a new sandbox from an existing one, forking its entire memory state (files + running processes). The fork inherits the source sandbox's image, memory configuration, environment variables, and port settings.
+Forking creates a new sandbox from an existing one, with its entire state: files, memory, running processes and ephemeral volumes. The fork inherits the source sandbox's image, memory configuration, environment variables, and port settings.
 
-Calling `fork()` automatically snapshots the source sandbox's current state and forks from it. You don't need to create a snapshot first.
+You don't need to create a snapshot first. A fork into a sandbox copies the source's current state straight into the new sandbox, and no snapshot is kept. A fork into an [application](/Applications/Overview) takes a snapshot of the source first and keeps it, because the application's revision refers to it. That snapshot then appears in the source sandbox's list.
 
 <CodeGroup>
 
@@ -404,6 +420,34 @@ curl -X POST https://api.blaxel.ai/v0/sandboxes/my-sandbox/fork \
 
 `lifecycle` works the same way when forking from a snapshot.
 
+### Fork with fewer ephemeral volumes
+
+A fork gets a copy of every ephemeral volume of its source. Pass `volumes` to choose which ones it keeps. Use the same format as `spec.volumes` when you create a sandbox:
+
+- Leave `volumes` out to keep every ephemeral volume. This is the default.
+- Pass an empty list, `[]`, to keep none.
+- List some volumes to keep only those.
+
+```bash HTTP API
+curl -X POST https://api.blaxel.ai/v0/sandboxes/my-sandbox/fork \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: my-workspace" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "targetType": "sandbox",
+    "targetName": "my-sandbox-copy",
+    "volumes": [
+      { "name": "data", "type": "ephemeral" }
+    ]
+  }'
+```
+
+Each entry must name a volume of the source. You can leave out `mountPath` and `sizeMb`. If you set them, they must match the source's: a fork cannot move or resize a volume. Persistent volumes always follow the source, whatever `volumes` says.
+
+An ephemeral volume the fork does not keep is empty in the fork. Its mount path is a plain directory of the fork's root filesystem, so the fork can still write there.
+
+`volumes` works the same way when forking from a snapshot, because a snapshot holds every ephemeral volume of its sandbox. A fork into an application takes no `volumes`.
+
 ### Fork request parameters
 
 | Parameter | Type | Description |
@@ -414,6 +458,7 @@ curl -X POST https://api.blaxel.ai/v0/sandboxes/my-sandbox/fork \
 | `snapshotId` | string | Name of the snapshot to fork from, instead of the current state |
 | `envs` | array | Environment variables the fork runs with, on top of the ones inherited from the source |
 | `lifecycle` | object | Expiration policies of the fork, instead of the ones inherited from the source. Takes `expirationPolicies`, like the sandbox's [`lifecycle`](/Sandboxes/Expiration) |
+| `volumes` | array | Ephemeral volumes the fork keeps a copy of, in the format of `spec.volumes`. Omitted: all of them. `[]`: none. Sandbox forks only |
 
 ## Delete a snapshot
 
