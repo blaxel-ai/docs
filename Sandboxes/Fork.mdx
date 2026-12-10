@@ -22,7 +22,7 @@ A **fork** is a new sandbox started from a running sandbox or from a snapshot. B
 | Option | Default | What you can change |
 |--------|---------|---------------------|
 | `envs` | The source's environment variables | Set or add variables. See [Fork with new environment variables](#fork-with-new-environment-variables) |
-| `lifecycle` | The source's expiration policies, `ttl` and `expires` | Replace the expiration policies. See [Fork with an expiration policy](#fork-with-an-expiration-policy) |
+| `lifecycle` | The source's expiration policies, `ttl` and `expires` | Replace the expiration policies, `ttl` and `expires` with your own policies: the fork keeps none of the source's. See [Fork with an expiration policy](#fork-with-an-expiration-policy) |
 | `volumes` | A copy of every ephemeral volume | Keep only some ephemeral volumes, or none. See [Fork with fewer ephemeral volumes](#fork-with-fewer-ephemeral-volumes) |
 
 Everything else comes from the source: the image, the memory size, the ports, the region and the persistent volumes.
