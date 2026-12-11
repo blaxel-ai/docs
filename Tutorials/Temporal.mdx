@@ -1,0 +1,335 @@
+---
+title: 'Orchestrate Blaxel sandboxes from Temporal workflows'
+sidebarTitle: 'Temporal on Blaxel'
+description: 'Run durable shell commands, standby and resume cycles, and workspace snapshots on Blaxel sandboxes using the Temporal Sandbox Orchestration Harness.'
+---
+
+Use the [Temporal Sandbox Orchestration Harness](https://github.com/temporal-community/sandbox-orchestration-harness) to drive Blaxel sandboxes from durable Go workflows. A long-lived Temporal child workflow manages sandbox creation, command execution, idle or explicit standby, workspace snapshots, and teardown while your Blaxel credentials stay on the activity worker.
+
+```mermaid
+flowchart LR
+    PW["Parent workflow"] -->|"NewSandbox() / ExecuteCommand()"| SW["SandboxWorkflow<br/>(child workflow)"]
+    SW -->|"Activities on worker<br/>(BL_API_KEY, BL_WORKSPACE)"| PROV["sdk/compute/blaxel"]
+    PROV -->|"Blaxel API:<br/>create, standby, snapshot, delete"| CP["Blaxel Control Plane"]
+    PROV -->|"Sandbox HTTP API:<br/>POST /process, logs"| SBX["Blaxel Sandbox<br/>(no Temporal worker needed)"]
+```
+
+## Prerequisites
+
+- A [Blaxel account](https://app.blaxel.ai) and workspace with permission to create and delete sandboxes
+- [Go](https://go.dev/doc/install) `1.26` or newer (`1.27` or newer to build the example workspace modules)
+- The [Temporal CLI](https://docs.temporal.io/cli) for running a local development server (`temporal server start-dev`), or access to an existing Temporal server
+- The [Blaxel CLI](/cli-reference/introduction) if you want to authenticate with `bl login` or push custom sandbox images
+
+Tested with `temporal-community/sandbox-orchestration-harness` tag `sdk/v1.0.0` (`github.com/temporal-community/sandbox-orchestration-harness/sdk@v1.0.0`), `github.com/blaxel-ai/sdk-go` `v0.29.1`, and Go `1.27.3`. The Blaxel compute provider (`sdk/compute/blaxel`) is maintained by Blaxel inside the upstream Temporal community repository.
+
+## 1. Authenticate the Temporal worker with Blaxel
+
+The Blaxel provider reads credentials from the Temporal activity worker environment or from the local Blaxel CLI configuration. Credentials never enter workflow inputs or Temporal workflow history.
+
+For production workers, create a workspace [service account](/Security/Service-accounts) API key and export `BL_WORKSPACE` and `BL_API_KEY` on the worker host:
+
+```bash
+export BL_WORKSPACE=<your-workspace-name>
+export BL_API_KEY=<your-service-account-api-key>
+```
+
+Optionally export `BL_REGION` to choose a default [Blaxel region](/Infrastructure/Regions) when a workflow does not specify `region` in provider configuration:
+
+```bash
+export BL_REGION=us-pdx-1
+```
+
+For local development, you can authenticate with the Blaxel CLI instead of setting environment variables:
+
+```bash
+bl login <your-workspace-name>
+```
+
+<Note>
+  If neither `BL_API_KEY` (or `BL_CLIENT_CREDENTIALS`) nor a valid `bl login` session is present on the activity worker, sandbox creation fails with a non-retryable `ProviderConfigError`.
+</Note>
+
+## 2. Install the harness SDK
+
+Add the published harness SDK module to your Go project:
+
+```bash
+go get github.com/temporal-community/sandbox-orchestration-harness/sdk@v1.0.0
+```
+
+Configure workflows with `compute.ProviderTypeBlaxel` (`"blaxel"`). Every key in `Config` is optional:
+
+| Key | Description | Default |
+| --- | --- | --- |
+| `image` | Blaxel pre-built sandbox image or the name of a custom [sandbox image](/Sandboxes/Templates) pushed to your workspace. External registry images such as `ubuntu:26.04` are not accepted. | `blaxel/base-image:latest` |
+| `memory-mb` | Positive integer memory allocation in MB. CPU allocation scales with memory. | Workspace default |
+| `region` | Target [Blaxel region](/Infrastructure/Regions) such as `us-pdx-1`. | `BL_REGION` on the worker, or automatic |
+
+Calling `sandbox.Register(w, c)` registers `SandboxWorkflow`, all lifecycle activities, and the built-in providers including `sdk/compute/blaxel`. If you invoke `compute.Lookup` directly without `sandbox.Register`, add a blank import for `github.com/temporal-community/sandbox-orchestration-harness/sdk/compute/blaxel`.
+
+<AccordionGroup>
+  <Accordion title="How the Blaxel provider maps harness operations">
+    | Operation | Behavior on Blaxel |
+    | --- | --- |
+    | `Start` | Creates a sandbox named deterministically from the workflow run ID, task queue, and snapshot ID with `createIfNotExist`, labeled `temporal-harness=blaxel`. Retried attempts adopt the same sandbox instead of creating duplicates. |
+    | `ExecuteCommand` | Runs commands from the worker over the sandbox HTTP process API with `keepAlive: true` and the remaining activity deadline as the process timeout. A deterministic process name per activity lets retries wait on the already-started process instead of running the command twice. |
+    | `Suspend` / `Resume` | `Suspend` requests standby with `POST /standby` and polls until Blaxel reports `STANDBY`, preserving memory and filesystem. `Resume` is a no-op because the next request wakes the sandbox automatically. |
+    | `Snapshot` / `StartFromSnapshot` / `DeleteSnapshot` | Uses workspace [snapshots and forking](/Sandboxes/Fork) (private preview). Snapshots outlive their source sandbox while the source stays running; `StartFromSnapshot` forks an independent sandbox from the snapshot. |
+    | `Stop` | Deletes the sandbox. Already-deleted sandboxes (`404`) succeed idempotently. |
+  </Accordion>
+
+  <Accordion title="Execution limits and runtime logging">
+    - Commands run over the sandbox HTTP API, so your sandbox image does not need a Temporal worker installed inside it.
+    - Output is read from process logs. Commands whose JSON-encoded `CommandResult` exceeds `1.5 MiB` (kept below Temporal's `2 MiB` default payload limit) or whose process logs are truncated fail non-retryably with `OutputTooLarge`.
+    - Commands killed at the activity timeout fail non-retryably with `CommandKilled`.
+    - Non-transient 4xx errors from Blaxel fail non-retryably as `Unauthorized` (`401`/`403`), `NotFound` (`404`), or `InvalidRequest` (other 4xx).
+    - The provider sets `SANDBOX_DISABLE_PROCESS_LOGGING=true` inside each sandbox so high-volume command output returns quickly without per-line log streaming overhead. Full stdout and stderr still return in `CommandResult`, but command output does not appear in Blaxel Console runtime logs.
+  </Accordion>
+</AccordionGroup>
+
+## 3. Register the worker and write a workflow
+
+Define a workflow that starts a Blaxel sandbox, runs commands, suspends to [standby](/Sandboxes/Overview#standby-mode), resumes, and stops the sandbox. Save this as `workflow.go`:
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+
+	sandbox "github.com/temporal-community/sandbox-orchestration-harness/sdk"
+	"github.com/temporal-community/sandbox-orchestration-harness/sdk/compute"
+	"go.temporal.io/sdk/workflow"
+)
+
+const taskQueue = "blaxel-sandbox-queue"
+
+func BlaxelSandboxWorkflow(ctx workflow.Context) (string, error) {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 2 * time.Minute,
+	})
+
+	sbx, err := sandbox.NewSandbox(ctx, sandbox.Provider{
+		Type: compute.ProviderTypeBlaxel,
+		Config: map[string]string{
+			"image":     "blaxel/base-image:latest",
+			"memory-mb": "4096",
+		},
+	}, sandbox.WithIdleTimeout(5*time.Minute))
+	if err != nil {
+		return "", err
+	}
+
+	if _, err := sbx.ExecuteCommand(ctx, "echo 'hello from blaxel' > /tmp/note.txt"); err != nil {
+		return "", err
+	}
+
+	if err := sbx.Suspend(ctx); err != nil {
+		return "", err
+	}
+
+	if err := sbx.Resume(ctx); err != nil {
+		return "", err
+	}
+
+	res, err := sbx.ExecuteCommand(ctx, "cat /tmp/note.txt")
+	if err != nil {
+		return "", err
+	}
+
+	if err := sbx.Stop(ctx); err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("exit=%d output=%s", res.ExitCode, res.Stdout), nil
+}
+```
+
+Register your workflow alongside the harness SDK in `main.go`:
+
+```go
+package main
+
+import (
+	"log"
+	"os"
+
+	sandbox "github.com/temporal-community/sandbox-orchestration-harness/sdk"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/worker"
+)
+
+func main() {
+	hostPort := os.Getenv("TEMPORAL_HOST_PORT")
+	if hostPort == "" {
+		hostPort = "localhost:7233"
+	}
+
+	c, err := client.Dial(client.Options{
+		HostPort:  hostPort,
+		Namespace: os.Getenv("TEMPORAL_NAMESPACE"),
+	})
+	if err != nil {
+		log.Fatalf("create Temporal client: %v", err)
+	}
+	defer c.Close()
+
+	w := worker.New(c, taskQueue, worker.Options{})
+	w.RegisterWorkflow(BlaxelSandboxWorkflow)
+	sandbox.Register(w, c)
+
+	if err := w.Run(worker.InterruptCh()); err != nil {
+		log.Fatalf("worker exited: %v", err)
+	}
+}
+```
+
+Run `go mod tidy` and start the worker against a running Temporal server with `BL_WORKSPACE` and `BL_API_KEY` set (or after running `bl login`).
+
+<Tip>
+  By default, `sandbox.NewSandbox` auto-suspends after `5` minutes of inactivity (`sandbox.WithIdleTimeout`) and deletes the sandbox when the parent workflow closes (`sandbox.CleanupWithWorkflow`). Pass `sandbox.WithIdleTimeout(sandbox.NoIdleTimeout)` to disable auto-suspend or `sandbox.WithCleanup(sandbox.CleanupDisabled)` if the sandbox must outlive its parent workflow.
+</Tip>
+
+## 4. Run the repository examples on Blaxel
+
+Clone the harness at tag `sdk/v1.0.0`:
+
+```bash
+git clone --branch sdk/v1.0.0 --depth 1 https://github.com/temporal-community/sandbox-orchestration-harness.git
+cd sandbox-orchestration-harness
+```
+
+Start a local Temporal development server in one terminal:
+
+```bash
+temporal server start-dev
+```
+
+Examples other than `database-fork` default to `compute.ProviderTypeModal` with `ubuntu:26.04` in their `workflow.go`. To run `examples/file-management` on Blaxel, replace the provider block in `examples/file-management/workflow.go` with:
+
+```go
+	sbx, err := sandbox.NewSandbox(ctx, sandbox.Provider{
+		Type: compute.ProviderTypeBlaxel,
+		Config: map[string]string{
+			"image": "blaxel/base-image:latest",
+		},
+	})
+```
+
+Build the example worker and starter binaries:
+
+```bash
+cd examples/file-management
+go build -o worker ./cmd/worker
+go build -o starter ./cmd/starter
+```
+
+Start the worker in a second terminal with your Blaxel credentials available, then trigger the workflow in a third terminal:
+
+```bash
+./worker
+```
+
+```bash
+./starter
+```
+
+The workflow creates a Blaxel sandbox, creates `/tmp/hello.txt`, reads it, lists `/tmp`, and automatically deletes the sandbox when the workflow completes. You can switch `examples/explicit-suspend-resume`, `examples/auto-suspend`, `examples/shared-sandbox`, `examples/detached-sandbox`, and `examples/snapshot-fork` to `compute.ProviderTypeBlaxel` the same way.
+
+## 5. Snapshot and fork a database sandbox (optional)
+
+<Note>
+  Blaxel [snapshots and forking](/Sandboxes/Fork) are in private preview and must be enabled for your workspace. In workspaces without snapshots enabled, `Snapshot`, `StartFromSnapshot`, and `DeleteSnapshot` return `errors.ErrUnsupported`.
+</Note>
+
+The repository includes a reference Postgres sandbox image at `sdk/compute/blaxel/postgres/` for the provider-agnostic `examples/database-fork` workflow. Push the image once to your workspace:
+
+```bash
+cd sdk/compute/blaxel/postgres
+bl push
+```
+
+From the repository root, build the `database-fork` worker and starter (`make bins` does not build `database-fork`):
+
+```bash
+cd examples/database-fork
+go build -o worker ./cmd/worker
+go build -o starter ./cmd/starter
+```
+
+Start the worker with your Blaxel credentials set, then run the starter configured for Blaxel and the `temporal-postgres` image:
+
+```bash
+./worker
+```
+
+```bash
+export SANDBOX_PROVIDER=blaxel
+export SANDBOX_PROVIDER_CONFIG='{"image":"temporal-postgres"}'
+./starter
+```
+
+The workflow seeds a file and a Postgres table in an origin sandbox, takes a workspace snapshot, forks two independent sandboxes (`fork-a` and `fork-b`), writes distinct files and rows to each fork, verifies isolation across all three sandboxes, and deletes the forks and snapshot before exiting.
+
+## 6. Clean up resources
+
+Workflows created with the default cleanup policy (`sandbox.CleanupWithWorkflow`) delete their Blaxel sandboxes when the parent workflow finishes. If you used `sandbox.CleanupDisabled` or terminated a worker mid-run, inspect and remove any leftover resources with the Blaxel CLI:
+
+```bash
+bl get sandboxes
+bl delete sandbox <sandbox-name>
+```
+
+If you tested snapshots or the `temporal-postgres` image, delete any remaining snapshots and the custom image:
+
+```bash
+bl get snapshots
+bl delete snapshot <snapshot-id>
+bl delete image sandbox/temporal-postgres
+```
+
+To remove credentials and uninstall the SDK from a local project:
+
+1. Delete the service account in Workspace settings > Service accounts in the [Blaxel Console](https://app.blaxel.ai), or run `bl logout` if you used CLI authentication.
+2. Unset `BL_API_KEY`, `BL_WORKSPACE`, and `BL_REGION` from your worker environment.
+3. Remove the harness imports from your Go files and run `go mod tidy` to drop the module dependency.
+
+## Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| `ProviderConfigError` asking for `BL_WORKSPACE` and `BL_API_KEY` | Export `BL_WORKSPACE` and `BL_API_KEY` on the activity worker, or run `bl login <workspace>` as the worker user. Do not place credentials in workflow inputs. |
+| `InvalidRequest` when starting an example with `ubuntu:26.04` | Replace the external image with `blaxel/base-image:latest` or the name of a [custom Blaxel sandbox image](/Sandboxes/Templates) pushed to your workspace. |
+| `OutputTooLarge` returned by `ExecuteCommand` | Command output exceeded `1.5 MiB` when JSON-encoded or hit the sandbox process log limit (`4 MB` per stream). Redirect verbose output to a file inside the sandbox and return a concise summary. |
+| `CommandKilled` returned by `ExecuteCommand` | The command reached the activity `StartToCloseTimeout` and was terminated. Increase `StartToCloseTimeout` on the activity options or split the work into smaller commands. |
+| `SandboxHeldAwake` returned by `Suspend` | A background process or open connection kept the sandbox active past the suspend deadline. Stop background processes before calling `Suspend`. |
+| `ErrUnsupported` returned by `Snapshot` or `StartFromSnapshot` | Workspace snapshots are in private preview and are not enabled on the current workspace. Use standard lifecycle operations or request snapshot access for the workspace. |
+| Command output does not appear in Blaxel Console runtime logs | Expected behavior: the provider sets `SANDBOX_DISABLE_PROCESS_LOGGING=true` to keep high-line-count commands fast. Read stdout and stderr from `CommandResult`. |
+
+## Resources
+
+<Card title="Temporal Sandbox Orchestration Harness" icon="github" href="https://github.com/temporal-community/sandbox-orchestration-harness">
+  Explore the Go SDK, architecture diagram, and runnable workflow examples on GitHub.
+</Card>
+
+<Card title="Blaxel compute provider source" icon="code" href="https://github.com/temporal-community/sandbox-orchestration-harness/tree/sdk/v1.0.0/sdk/compute/blaxel">
+  Inspect the Blaxel provider implementation, live tests, and reference Postgres sandbox template at `sdk/v1.0.0`.
+</Card>
+
+<Card title="Blaxel sandboxes" icon="cube" href="/Sandboxes/Overview">
+  Learn how Blaxel sandboxes handle active mode, warm standby, and deletion.
+</Card>
+
+<Card title="Snapshots and forking" icon="code-branch" href="/Sandboxes/Fork">
+  Create point-in-time workspace snapshots and fork running sandboxes.
+</Card>
+
+<Card title="Custom sandbox images" icon="layer-group" href="/Sandboxes/Templates">
+  Build and push custom Dockerfile images with `bl push` for your workflows.
+</Card>
+
+<Card title="Service accounts" icon="key" href="/Security/Service-accounts">
+  Create scoped service accounts and API keys for Temporal activity workers.
+</Card>
