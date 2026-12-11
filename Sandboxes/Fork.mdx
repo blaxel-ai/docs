@@ -25,7 +25,7 @@ A **fork** is a new sandbox started from a running sandbox or from a snapshot. B
 | `lifecycle` | The source's expiration policies, `ttl` and `expires` | Replace the expiration policies, `ttl` and `expires` with your own policies: the fork keeps none of the source's. See [Fork with an expiration policy](#fork-with-an-expiration-policy) |
 | `volumes` | A copy of every ephemeral volume | Keep only some ephemeral volumes, or none. See [Fork with fewer ephemeral volumes](#fork-with-fewer-ephemeral-volumes) |
 
-Everything else comes from the source: the image, the memory size, the ports, the region and the persistent volumes. A direct fork of a sandbox that runs the [network proxy](/Sandboxes/Proxy) also gets its proxy rules, which you change after the fork. See [Network proxy rules in a fork](#network-proxy-rules-in-a-fork).
+Everything else comes from the source: the image, the memory size, the ports, the region and the persistent volumes. A fork of a sandbox that runs the [network proxy](/Sandboxes/Proxy) also gets its proxy rules, which you change after the fork. See [Network proxy rules in a fork](#network-proxy-rules-in-a-fork).
 
 A fork gets its own copy of each ephemeral volume it keeps. Writes in the fork do not reach the source, and writes in the source do not reach the fork.
 
@@ -308,7 +308,7 @@ curl -X POST https://api.blaxel.ai/v0/snapshots/$SNAPSHOT_ID/fork \
 
 Set `targetType` to `application` to start an [application](/Applications/Overview) from the snapshot instead of a sandbox.
 
-When the source sandbox still exists, the fork also inherits what the snapshot does not carry, such as environment variables and lifecycle policies. When the source sandbox is gone, the fork runs with the configuration stored on the snapshot. A fork from a snapshot inherits no network proxy rules: see [Network proxy rules in a fork](#network-proxy-rules-in-a-fork).
+When the source sandbox still exists, the fork also inherits what the snapshot does not carry, such as environment variables and lifecycle policies. When the source sandbox is gone, the fork runs with the configuration stored on the snapshot. Network proxy rules come from the sandbox that took the snapshot: see [Network proxy rules in a fork](#network-proxy-rules-in-a-fork).
 
 ### Fork with new environment variables
 
@@ -452,7 +452,7 @@ An ephemeral volume the fork does not keep is empty in the fork. Its mount path 
 
 A fork boots a copy of its source's memory, so it keeps the source's proxy setup inside the sandbox: the `HTTP_PROXY` and `HTTPS_PROXY` variables and the proxy's certificate authority. What the proxy applies to the fork's traffic depends on how the fork was made.
 
-**A direct fork of a sandbox that runs the proxy** inherits the source's proxy rules: the [domain filters](/Sandboxes/Proxy-domains), the [routing rules with their secrets](/Sandboxes/Proxy-secrets-injection), and the bypass list. They apply from the fork's first request, and `GET /sandboxes/{fork}` returns them in `spec.network`, with secret values hidden as on any sandbox.
+**A fork of a sandbox that runs the proxy** inherits the source's proxy rules: the [domain filters](/Sandboxes/Proxy-domains), the [routing rules with their secrets](/Sandboxes/Proxy-secrets-injection), and the bypass list. They apply from the fork's first request, and `GET /sandboxes/{fork}` returns them in `spec.network`, with secret values hidden as on any sandbox.
 
 The rules are the fork's own copy. To give a fork its own credentials or domain filters, [update its network configuration](/Sandboxes/Proxy#update-proxy-configuration) once the fork exists. The update replaces the fork's rules only: the source and the other forks keep theirs.
 
@@ -490,7 +490,7 @@ As with any proxy update, the update replaces the whole `network` configuration:
 
 **A fork of a sandbox created without the proxy** has no proxy, like its source. An update that adds proxy rules to it is refused with [`NETWORK_PROXY_NOT_ENABLED`](/troubleshooting/error-codes#network-proxy-not-enabled). Create a new sandbox with the proxy settings instead.
 
-**A fork from a snapshot** inherits no proxy rules, even when the snapshot's sandbox ran the proxy, and an update that adds proxy rules to it is refused with `NETWORK_PROXY_NOT_ENABLED`. To get a copy with proxy rules, fork the running sandbox directly instead of a snapshot of it.
+**A fork from a snapshot** inherits the proxy rules of the sandbox that took the snapshot, as that sandbox has them when you fork: an update made to its rules after the snapshot is included. If that sandbox has since been deleted, the fork inherits no proxy rules, and an update that adds some is refused with `NETWORK_PROXY_NOT_ENABLED`. The same applies if a sandbox was later created under that name, since it is a different sandbox.
 
 <Note>
   You cannot set proxy rules in the fork request itself. Fork first, then update the fork.
