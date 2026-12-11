@@ -7,6 +7,14 @@ description: 'Chronological log of all Blaxel platform updates, new feature rele
   [Subscribe to this changelog's RSS feed](https://docs.blaxel.ai/changelog/rss.xml) for automated notifications of platform changes and new features.
 </Tip>
 
+<Update label="Upcoming">
+
+### Authenticating after a REST API 401
+
+The `/v0` REST API will stop including `resource_metadata` in the `WWW-Authenticate` header on `401` responses. That URL describes the MCP server's OAuth settings. If your client used it to sign in to the REST API, follow the `Link` header with `rel="help"` to the [authentication guide](https://docs.blaxel.ai/auth.md) instead. MCP clients should keep following `resource_metadata` on the MCP server's own `401` responses.
+
+</Update>
+
 <Update label="2026-11-17">
 
 ### Update sandbox variables with the SDK
