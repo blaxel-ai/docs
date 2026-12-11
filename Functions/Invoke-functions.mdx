@@ -47,6 +47,7 @@ The MCP server deployment can be configured via the ***blaxel.toml*** file in yo
 name = "my-mcp-server"
 workspace = "my-workspace"
 type = "function"
+# public = true # Skip Blaxel authentication: your server must authenticate requests itself
 
 [env]
 DEFAULT_CITY = "San Francisco"
@@ -56,12 +57,12 @@ DEFAULT_CITY = "San Francisco"
   type = "http"
 [triggers.configuration]
   path = "functions/my-mcp" # This will create this endpoint on the following base URL: https://run.blaxel.ai/{YOUR-WORKSPACE}/
-  authenticationType = "public"
 ```
 
 - `name`, `workspace`, and `type` fields are optional and serve as default values. Any bl command run in the folder will use these defaults rather than prompting you for input.
 - `[env]` section defines environment variables that the MCP server can access via the SDK. Note that these are NOT [secrets](../Agents/Variables-and-secrets).
-- `[[triggers]]` and `[triggers.configuration]` sections define ways to send requests to the MCP servers. You can also make them either private (default) or public (`authenticationType = "public"`).
+- `public` makes the MCP server reachable without Blaxel authentication. It defaults to `false`. When you set it to `true`, your server must authenticate requests itself: the caller's `Authorization` header reaches your code. See [Setting up MCP servers with authentication](/knowledge-base/security-and-authentication/setting-up-mcp-servers-with-authentication-on-blaxel).
+- `[[triggers]]` and `[triggers.configuration]` sections define ways to send requests to the MCP servers. The trigger setting `authenticationType` only applies to the `run.blaxel.ai/{YOUR-WORKSPACE}` endpoint. It does not make the server's own `*.bl.run` URL public: use the top-level `public` setting for that.
 
 </Accordion>
 
