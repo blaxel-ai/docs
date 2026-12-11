@@ -33,7 +33,7 @@ Structured platform errors have a consistent JSON body and response header, as s
 | `error.do_not` | Agent-readable actions not to be taken |
 | `error.docs_url` | Documentation related to this error |
 | `error.message` | Human-readable description |
-| `error.origin` | `"platform"` when emitted by Blaxel; otherwise absent |
+| `error.origin` | `"platform"` on gateway-synthesized and edge errors (also `origin` on sandbox API errors and `details.origin` on `/v1` errors); omitted on `/v0` control plane responses and workload responses |
 | `error.retryable` | Whether the request can return a different response if it is retried |
 | `error.safe_to_retry_request` | `true` only when the request can be replayed safely, including a write |
 | `error.status` | HTTP status code (same as HTTP response header) |
@@ -50,6 +50,8 @@ Every code has its own anchor on this page, and an error's `docs_url` links to i
 A code that more than one service returns has a row in each table. In messages, `{name}` stands for a value filled in when the error is sent.
 
 ### Gateway
+
+Gateway-synthesized errors return the `error` JSON body above with `error.origin: "platform"` and headers `X-Blaxel-Source: platform`, `X-Blaxel-Error-Code`, and `X-Blaxel-Dispatch-State` (plus `Retry-After` on retryable `503` responses). Passthrough responses from a workload never carry `X-Blaxel-Source: platform`.
 
 | Code | HTTP | Retryable | When emitted |
 |---|---|---|---|
@@ -74,7 +76,7 @@ A code that more than one service returns has a row in each table. In messages, 
 
 ### Control plane
 
-The control plane sends the same fields at the top level of its `/v0` error body, next to the `error` (the message) and `code` (the HTTP status, an integer) fields it has always sent. The string code is in `error_code`, and `request_id` identifies the request for support. Codes that name a resource, a state or a field add it to the body, as their rows say.
+The control plane sends the same fields (except `origin`) at the top level of its `/v0` error body, next to the `error` (the message) and `code` (the HTTP status, an integer) fields it has always sent. The string code is in `error_code`, and `request_id` identifies the request for support. Codes that name a resource, a state or a field add it to the body, as their rows say.
 
 ```json
 {
@@ -89,13 +91,12 @@ The control plane sends the same fields at the top level of its `/v0` error body
   "safe_to_retry_request": false,
   "dispatch_state": "not_dispatched",
   "status": 403,
-  "origin": "platform",
   "timestamp": "2026-11-18T21:03:58.123Z",
   "request_id": "4bf92f3577b34da6a3ce929d0e0e4736"
 }
 ```
 
-Headers: `X-Blaxel-Source: platform`, `X-Blaxel-Error-Code` and `X-Blaxel-Dispatch-State`. An error that is not safe to resend also sends `X-Should-Retry: false`; a code that names a wait sends `X-Should-Retry: true` and `Retry-After` in seconds. `/v1` errors keep their generic `code` and `message`, carry these fields in `details` with the code in `details.error_code`, and send only the retry headers.
+Headers: `X-Blaxel-Error-Code` and `X-Blaxel-Dispatch-State`. Control plane `/v0` responses omit `X-Blaxel-Source: platform` and `origin`, which are reserved for gateway-synthesized errors (and edge firewall responses such as [`REQUEST_BLOCKED`](#request-blocked)). An error that is not safe to resend also sends `X-Should-Retry: false`; a code that names a wait sends `X-Should-Retry: true` and `Retry-After` in seconds. `/v1` errors keep their generic `code` and `message`, carry these fields in `details` with the code in `details.error_code` and `details.origin: "platform"`, and send only the retry headers (no `X-Blaxel-*` headers).
 
 {/* BEGIN GENERATED controlplane: scripts/error-codes/generate.mjs writes this table from the controlplane registry.json. Do not edit it by hand. */}
 | Code | HTTP | Retryable | Dispatch state | Message | What to do |
