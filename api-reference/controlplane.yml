@@ -1,4 +1,97 @@
 components:
+  parameters:
+    BlaxelVersion:
+      description: API version (e.g., 2026-04-16). Defaults to the earliest stable
+        version if omitted. See https://docs.blaxel.ai/api-reference/introduction#api-versioning.
+      in: header
+      name: Blaxel-Version
+      required: false
+      schema:
+        type: string
+    ExternalIdFilter:
+      description: Filter resources by metadata.externalId. When set, only resources
+        matching this caller-owned external ID are returned.
+      in: query
+      name: externalId
+      required: false
+      schema:
+        maxLength: 64
+        pattern: ^[a-zA-Z0-9-]*$
+        type: string
+    ListingStatus:
+      description: Comma-separated list of statuses to filter on (e.g. `DEPLOYED,FAILED`).
+        Values are case-insensitive; unknown values are rejected with a 400. Selecting
+        every status is equivalent to omitting the parameter. Bound into the cursor
+        fingerprint so a cursor opened with one selection cannot be reused with another.
+        Filtering itself requires the 2026-04-28 Blaxel-Version (the paginated listing);
+        on earlier versions the value is still validated but the listing is unfiltered,
+        except for sandboxes where it is applied on every version.
+      example: DEPLOYED,FAILED
+      in: query
+      name: status
+      required: false
+      schema:
+        type: string
+    PaginationAnchor:
+      description: Start from a known pagination boundary. `end` is only supported
+        for `createdAt` listings (asc or desc) and returns the tail page directly
+        without walking every cursor from the first page.
+      in: query
+      name: anchor
+      required: false
+      schema:
+        enum:
+        - end
+        type: string
+    PaginationCursor:
+      description: Opaque cursor returned by a previous response's meta.nextCursor.
+        Only valid for the same query (workspace + filters); the server rejects cursors
+        bound to a different query or older than 24h. Omit on the first page.
+      in: query
+      name: cursor
+      required: false
+      schema:
+        type: string
+      x-stainless-pagination-property:
+        purpose: next_cursor_param
+    PaginationLimit:
+      description: Maximum number of items to return per page. Defaults to 50, clamped
+        to 200.
+      in: query
+      name: limit
+      required: false
+      schema:
+        default: 50
+        maximum: 200
+        minimum: 1
+        type: integer
+    PaginationQuery:
+      description: Substring search across `metadata.name`, `metadata.displayName`
+        and labels (keys + values). Trimmed and lowercased server-side; queries shorter
+        than 2 characters fall back to the unfiltered listing. Bound into the cursor
+        fingerprint so a cursor opened with one query cannot be reused with another.
+        Only honoured starting on Blaxel-Version 2026-04-28.
+      in: query
+      name: q
+      required: false
+      schema:
+        maxLength: 200
+        type: string
+    PaginationSort:
+      description: Sort spec, formatted as `<key>:<direction>`. Allowed values are
+        `createdAt:desc` (default), `createdAt:asc`, `name:asc`, `name:desc`. The
+        cursor fingerprint is bound to the sort, so a cursor opened with one value
+        cannot be reused with another. Only honoured starting on Blaxel-Version 2026-04-28.
+      in: query
+      name: sort
+      required: false
+      schema:
+        enum:
+        - createdAt:desc
+        - createdAt:asc
+        - name:asc
+        - name:desc
+        type: string
   schemas:
     Agent:
       type: object
@@ -17,6 +110,18 @@ components:
       required:
       - metadata
       - spec
+    AgentList:
+      type: object
+      description: Cursor-paginated list of agents. Returned starting with API version
+        2026-04-28; older API versions return a bare array of agents instead.
+      properties:
+        data:
+          type: array
+          description: Page of agents.
+          items:
+            $ref: '#/components/schemas/Agent'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     AgentRuntime:
       type: object
       description: Runtime configuration defining how the AI agent is deployed and
@@ -103,8 +208,8 @@ components:
           expires_in:
             type: string
             description: Duration until expiration. Supports formats like '30d' (30
-              days), '24h' (24 hours), '1w' (1 week). If not set, the API key never
-              expires.
+              days), '24h' (24 hours), '1w' (1 week). Must be positive and at most
+              10 years. If not set, the API key never expires.
             example: 30d
           id:
             type: string
@@ -123,6 +228,234 @@ components:
             type: string
             description: Subject type (user or service_account)
             example: user
+    AppRevision:
+      type: object
+      description: A single application revision containing the deployed image and
+        configuration
+      properties:
+        createdAt:
+          type: string
+          description: When this revision was created
+        createdBy:
+          type: string
+          description: Who created this revision
+        envs:
+          type: array
+          description: Environment variables for this revision
+          items:
+            $ref: '#/components/schemas/Env'
+        id:
+          type: string
+          description: Unique revision identifier
+        image:
+          type: string
+          description: Container image for this revision (mandatory)
+        memory:
+          type: integer
+          description: Memory allocation in megabytes. Determines CPU allocation (CPU
+            = memory / 2048).
+          example: 2048
+        port:
+          type: integer
+          description: Port the application listens on for this revision (default
+            uses spec-level port or 8080)
+          example: 8080
+        snapshot:
+          type: string
+          description: Snapshot ID this revision was forked from (optional, only set
+            when created via fork)
+      required:
+      - image
+    AppRevisionConfiguration:
+      type: object
+      description: Routing configuration controlling which revision is active and
+        canary traffic splitting
+      properties:
+        active:
+          type: string
+          description: Active revision id
+        canary:
+          type: string
+          description: Canary revision id
+        canaryPercent:
+          type: integer
+          description: Canary revision percent (0-100)
+          example: 10
+        stickySessionTtl:
+          type: integer
+          description: Sticky session TTL in seconds (0 = disabled)
+          example: 0
+        traffic:
+          type: integer
+          description: Traffic percentage for deployment
+          example: 100
+    AppRevisions:
+      type: array
+      items:
+        $ref: '#/components/schemas/AppRevision'
+    AppUrl:
+      type: object
+      description: A single URL entry for the application. If the domain is a wildcard
+        custom domain (e.g. *.sandbox.vybe.build), use subdomain to pick a specific
+        subdomain. If the domain is a direct custom domain (e.g. app.vybe.build),
+        subdomain is not needed.
+      properties:
+        domain:
+          type: string
+          description: Custom domain (must be a verified custom domain in the workspace).
+            Can be a wildcard domain (e.g. sandbox.vybe.build registered as *.sandbox.vybe.build)
+            or a direct domain (e.g. app.vybe.build).
+          example: app.example.com
+        subdomain:
+          type: string
+          description: Subdomain to use with a wildcard custom domain (optional)
+          example: www
+      required:
+      - domain
+    AppUrls:
+      type: array
+      description: URL configuration for the application. Each entry defines a custom
+        URL through which the application is accessible. The domain must be a verified
+        custom domain in the workspace.
+      items:
+        $ref: '#/components/schemas/AppUrl'
+    Application:
+      type: object
+      description: Long-running application deployment that runs your custom code
+        as a publicly accessible endpoint. Applications are always public and use
+        mk3 generation.
+      properties:
+        events:
+          $ref: '#/components/schemas/CoreEvents'
+        metadata:
+          $ref: '#/components/schemas/Metadata'
+        nodeGeneration:
+          type: string
+          description: Infrastructure generation this application is deployed on (mk3.0
+            or mk3.1).
+          readOnly: true
+        spec:
+          $ref: '#/components/schemas/ApplicationSpec'
+        status:
+          type: string
+          description: Application status computed from events
+          readOnly: true
+      required:
+      - metadata
+      - spec
+    ApplicationExtension:
+      type: object
+      description: Configuration for a single application extension. The fields used
+        depend on the extension key; for ai.blaxel.experimental/bind-to-sandbox only
+        "sandbox" is used.
+      properties:
+        sandbox:
+          type: string
+          description: Name of the sandbox this application binds to (used by the
+            ai.blaxel.experimental/bind-to-sandbox extension).
+          example: my-sandbox
+    ApplicationExtensions:
+      type: object
+      description: Map of experimental, opt-in application extensions keyed by fully-qualified
+        extension name (e.g. "ai.blaxel.experimental/bind-to-sandbox").
+      additionalProperties:
+        $ref: '#/components/schemas/ApplicationExtension'
+    ApplicationList:
+      type: object
+      description: Cursor-paginated list of applications. Returned starting with API
+        version 2026-04-28; older API versions return a bare array of applications
+        instead.
+      properties:
+        data:
+          type: array
+          description: Page of applications.
+          items:
+            $ref: '#/components/schemas/Application'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+    ApplicationSpec:
+      type: object
+      description: Configuration for an application including revision management,
+        URL routing, and deployment region
+      properties:
+        enabled:
+          type: boolean
+          description: When false, the application is disabled and will not serve
+            requests
+          example: true
+          default: true
+        envs:
+          type: array
+          description: Environment variables for the application
+          items:
+            $ref: '#/components/schemas/Env'
+        extensions:
+          $ref: '#/components/schemas/ApplicationExtensions'
+        image:
+          type: string
+          description: Container image for the application. The backend generates
+            a revision from the spec-level compute (image, memory, envs, port) on
+            every create/update — clients set the compute here, exactly like agents
+            and functions, and never craft revisions by hand.
+          example: my-registry/my-app:latest
+        memory:
+          type: integer
+          description: Memory allocation in megabytes for the application (default
+            2048). Determines CPU allocation (CPU = memory / 2048).
+          example: 2048
+        port:
+          type: integer
+          description: Port the application listens on (default 8080)
+          example: 8080
+        proxy:
+          type: boolean
+          description: When true, the application proxies to an existing sandbox (the
+            active revision image is the sandbox name) instead of building and deploying
+            its own compute. Proxy applications have no deployment pipeline and are
+            always reported as deployed. Deprecated — prefer the ai.blaxel.experimental/bind-to-sandbox
+            extension.
+          example: false
+          default: false
+        region:
+          type: string
+          description: Region where the application is deployed (e.g. us-pdx-1, eu-lon-1)
+          example: us-pdx-1
+        revision:
+          $ref: '#/components/schemas/AppRevisionConfiguration'
+        revisions:
+          $ref: '#/components/schemas/AppRevisions'
+        urls:
+          $ref: '#/components/schemas/AppUrls'
+    Applications:
+      type: array
+      items:
+        $ref: '#/components/schemas/Application'
+    ChangelogEntry:
+      type: object
+      description: Changelog entry shown in the controlplane UI.
+      properties:
+        content:
+          type: string
+          description: Markdown body for the changelog entry.
+        date:
+          type: string
+          description: Release date for the changelog entry in YYYY-MM-DD format.
+          example: "2026-07-07"
+        title:
+          type: string
+          description: Changelog entry title.
+          example: New sandbox scheduling controls
+      x-stainless-ignore: true
+    ChangelogResponse:
+      type: object
+      description: Latest changelog entries shown in the controlplane UI.
+      properties:
+        entries:
+          type: array
+          description: Latest changelog entries, newest first.
+          items:
+            $ref: '#/components/schemas/ChangelogEntry'
+      x-stainless-ignore: true
     Configuration:
       type: object
       description: Configuration
@@ -137,6 +470,10 @@ components:
           description: Countries
           items:
             $ref: '#/components/schemas/Country'
+        detectedRegion:
+          type: string
+          description: Auto-detected closest region based on viewer geolocation (from
+            CloudFront headers). Empty when geo headers are not available.
         privateLocations:
           type: array
           description: Private locations managed with blaxel operator
@@ -238,6 +575,12 @@ components:
       type: object
       description: Request to create a job execution
       properties:
+        allowQueue:
+          type: boolean
+          description: When false, capacity is checked synchronously and the request
+            is rejected immediately with a 429 error if the execution cannot start
+            right now, instead of being queued and retried in the background. No execution
+            is created on rejection. Defaults to true (queue and retry).
         env:
           type: object
           description: Environment variable overrides (optional, will merge with job's
@@ -301,9 +644,35 @@ components:
             type: string
             description: Domain name (e.g., "example.com")
             example: preview.example.com
+          sharedFromWorkspace:
+            type: string
+            description: If this custom domain is shared from another workspace of
+              the same account, this field contains the name of the source (owning)
+              workspace. Empty for owned domains.
+            readOnly: true
           workspace:
             type: string
             description: Workspace name
+    CustomDomainShareTarget:
+      type: object
+      description: A workspace (or the whole account) a custom domain is shared with
+      properties:
+        status:
+          type: string
+          description: Share status; always "active" for same-account custom domain
+            shares.
+        workspace:
+          type: string
+          description: The workspace the domain is shared with, or "account" for an
+            account-wide share.
+        workspaceDisplayName:
+          type: string
+          description: Display name of the target workspace (empty for an account-wide
+            share).
+      required:
+      - workspace
+      - status
+      x-stainless-ignore: true
     CustomDomainSpec:
       type: object
       description: Custom domain specification
@@ -311,6 +680,18 @@ components:
         cnameRecords:
           type: string
           description: CNAME target for the domain
+        domainType:
+          type: string
+          description: Type of custom domain (previews or applications)
+          enum:
+          - previews
+          - applications
+          example: applications
+        fallbackPreviewId:
+          type: string
+          description: Preview ID to route to when a preview lookup fails on this
+            custom domain
+          example: my-fallback-preview
         lastVerifiedAt:
           type: string
           description: Last verification attempt timestamp
@@ -328,11 +709,30 @@ components:
           - failed
           readOnly: true
           example: verified
+        subjectAlternativeNames:
+          type: array
+          description: Subject Alternative Names (SANs) for the ACM certificate. Only
+            applicable for application domains.
+          items:
+            type: object
+            additionalProperties: true
         txtRecords:
           type: object
           description: Map of TXT record names to values for domain verification
           additionalProperties:
             type: string
+        validationMethod:
+          type: string
+          description: How the TLS certificate is validated. "dns" (default) requires
+            the certificate validation CNAME records to be published; "http" validates
+            over HTTP once the domain points to Blaxel and requires no validation
+            record. HTTP validation is not available for wildcard domains (previews
+            or "*." names) and cannot be changed after creation.
+          enum:
+          - dns
+          - http
+          example: dns
+          default: dns
         verificationError:
           type: string
           description: Error message if verification failed
@@ -358,25 +758,54 @@ components:
       required:
       - metadata
       - spec
+    DriveList:
+      type: object
+      description: Cursor-paginated list of drives. Returned starting with API version
+        2026-04-28; older API versions return a bare array.
+      properties:
+        data:
+          type: array
+          description: Page of drives.
+          items:
+            $ref: '#/components/schemas/Drive'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+    DrivePermission:
+      type: object
+      description: Permission that controls which workloads can access a drive. A
+        workload must have ALL specified labels (AND logic). Permissions are evaluated
+        with OR logic — the first matching permission grants access.
+      properties:
+        labels:
+          type: object
+          description: Labels that the workload must have. All labels must match (AND
+            logic). Empty labels match all workloads.
+        mode:
+          type: string
+          description: Access mode granted by this permission
+          enum:
+          - read
+          - read-write
+        path:
+          type: string
+          description: Subfolder path to restrict access to. Defaults to / (full drive).
+          example: /data
     DriveSpec:
       type: object
       description: Immutable drive configuration set at creation time
       properties:
-        infrastructureId:
-          type: string
-          description: The internal infrastructure resource identifier for this drive
-            (bucket name)
-          readOnly: true
+        permissions:
+          type: array
+          description: Permissions controlling which workloads can access this drive.
+            Empty means all workloads in the workspace can access the drive. Maximum
+            3 permissions.
+          items:
+            $ref: '#/components/schemas/DrivePermission'
         region:
           type: string
           description: Deployment region for the drive (e.g., us-pdx-1, eu-lon-1).
             Must match the region of resources it attaches to.
           example: us-pdx-1
-        size:
-          type: integer
-          description: Optional size limit for the drive in GB. If not specified,
-            drive has no size limit.
-          example: 100
     DriveState:
       type: object
       description: Current runtime state of the drive
@@ -463,6 +892,16 @@ components:
           example: us-pdx-1
       required:
       - region
+    EgressGatewayUsage:
+      type: object
+      description: Sandboxes currently bound to each egress gateway. Returned by GET
+        /egressgateways/usage so the egress-IPs UI can render attachment counts without
+        fetching the sandboxes listing full. Keys are gateway names; values are sandbox
+        names.
+      additionalProperties:
+        items:
+          type: string
+        type: array
     EgressIP:
       type: object
       description: An individual IP address allocated from an egress gateway for dedicated
@@ -632,9 +1071,24 @@ components:
           example: ttl-idle
         value:
           type: string
-          description: Duration value for TTL policies (e.g., '30m', '24h', '7d')
-            or ISO 8601 date for date policies
+          description: Duration value for TTL policies (e.g., '30m', '24h', '7d';
+            minimum '60s' for ttl-idle, '5m' for ttl-max-age) or ISO 8601 date for
+            date policies
           example: 24h
+    FirewallConfig:
+      type: object
+      description: Firewall configuration specifying which network lockdown rulesets
+        to apply. Valid rulesets are "default" (no-op), "proxy" (restrict egress to
+        proxy), and "dedicated-ip" (restrict egress to dedicated IP gateway).
+      properties:
+        rulesets:
+          type: array
+          description: 'List of firewall rulesets to apply. Valid values: "default"
+            (no-op), "proxy" (restrict egress to proxy), "dedicated-ip" (restrict
+            egress to dedicated IP gateway).'
+          items:
+            type: string
+          example: '["proxy", "dedicated-ip"]'
     Flavor:
       type: object
       description: A type of hardware available for deployments
@@ -686,6 +1140,18 @@ components:
       required:
       - metadata
       - spec
+    FunctionList:
+      type: object
+      description: Cursor-paginated list of MCP server functions. Returned starting
+        with API version 2026-04-28; older API versions return a bare array.
+      properties:
+        data:
+          type: array
+          description: Page of functions.
+          items:
+            $ref: '#/components/schemas/Function'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     FunctionRuntime:
       type: object
       description: Runtime configuration defining how the MCP server function is deployed
@@ -723,6 +1189,8 @@ components:
           description: Minimum instances to keep warm. Set to 1+ to eliminate cold
             starts, 0 for scale-to-zero.
           example: 0
+        ports:
+          $ref: '#/components/schemas/Ports'
         transport:
           type: string
           description: Transport compatibility for the MCP, can be "websocket" or
@@ -789,10 +1257,11 @@ components:
           example: Engineering
         role:
           type: string
-          description: Role to assign in this workspace (admin or member)
+          description: Role to assign in this workspace (admin, member or viewer)
           enum:
           - admin
           - member
+          - viewer
           example: admin
     Image:
       type: object
@@ -827,6 +1296,11 @@ components:
         resourceType:
           type: string
           description: The resource type of the image.
+        sourceWorkspace:
+          type: string
+          description: If this image is shared from another workspace, this field
+            contains the name of the source workspace. Empty for non-shared images.
+          readOnly: true
         status:
           $ref: '#/components/schemas/Status'
         updatedAt:
@@ -837,6 +1311,32 @@ components:
           type: string
           description: The workspace of the image.
           readOnly: true
+    ImageShareTarget:
+      type: object
+      properties:
+        accountId:
+          type: string
+          description: ID of the account that owns the target workspace.
+        accountOwnerEmail:
+          type: string
+          description: Email of the account owner for the target workspace (when available).
+        pendingShareId:
+          type: string
+          description: ID of the pending share record when status is "pending".
+        status:
+          type: string
+          description: '"active" when the share is applied in the target workspace,
+            "pending" when it is awaiting accept on a cross-account share.'
+        workspace:
+          type: string
+          description: The workspace the image is shared with.
+        workspaceDisplayName:
+          type: string
+          description: Display name of the target workspace.
+      required:
+      - workspace
+      - accountId
+      - status
     ImageSpec:
       type: object
       properties:
@@ -849,6 +1349,25 @@ components:
           description: List of tags available for this image.
           items:
             $ref: '#/components/schemas/ImageTag'
+    ImageSummary:
+      type: object
+      properties:
+        metadata:
+          $ref: '#/components/schemas/ImageMetadata'
+        spec:
+          $ref: '#/components/schemas/ImageSummarySpec'
+      required:
+      - metadata
+      - spec
+    ImageSummarySpec:
+      type: object
+      properties:
+        size:
+          type: integer
+          readOnly: true
+        tagCount:
+          type: integer
+          readOnly: true
     ImageTag:
       type: object
       properties:
@@ -1068,6 +1587,19 @@ components:
       required:
       - metadata
       - spec
+    JobExecutionList:
+      type: object
+      description: Cursor-paginated list of job executions. Returned starting with
+        API version 2026-04-28; older API versions keep the legacy offset-based contract
+        and return a bare array.
+      properties:
+        data:
+          type: array
+          description: Page of job executions.
+          items:
+            $ref: '#/components/schemas/JobExecution'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     JobExecutionMetadata:
       type: object
       description: Job execution metadata
@@ -1123,11 +1655,19 @@ components:
           type: integer
           description: Number of parallel tasks
           example: 5
+        taskCount:
+          type: integer
+          description: Number of tasks of this execution
+          example: 12
         tasks:
           type: array
           description: List of execution tasks
           items:
             $ref: '#/components/schemas/JobExecutionTask'
+        tasksRef:
+          type: string
+          description: Where this execution's task list is stored (server-managed)
+          readOnly: true
         timeout:
           type: integer
           description: Job timeout in seconds (captured at execution creation time)
@@ -1210,6 +1750,19 @@ components:
         type:
           type: string
           description: Condition type
+    JobExecutionTaskList:
+      type: object
+      description: Cursor-paginated list of an execution's tasks. Tasks are derived
+        from event history; pagination slices the in-memory list and the cursor is
+        a base64-JSON offset bound to (workspace, job, execution).
+      properties:
+        data:
+          type: array
+          description: Page of execution tasks.
+          items:
+            $ref: '#/components/schemas/JobExecutionTask'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     JobExecutionTaskMetadata:
       type: object
       description: Job execution task metadata
@@ -1261,6 +1814,18 @@ components:
       - succeeded
       - running
       - cancelled
+    JobList:
+      type: object
+      description: Cursor-paginated list of batch jobs. Returned starting with API
+        version 2026-04-28; older API versions return a bare array.
+      properties:
+        data:
+          type: array
+          description: Page of jobs.
+          items:
+            $ref: '#/components/schemas/Job'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     JobRuntime:
       type: object
       description: Runtime configuration defining how batch job tasks are executed
@@ -1269,7 +1834,7 @@ components:
         diskPercent:
           type: integer
           description: Percentage of VM RAM allocated for disk storage (tmpfs overlay).
-            Valid range 10-95, default 50. Only applies to mk3.1 (microVM) generation.
+            Valid range 10-95, default 80. Only applies to mk3.1 (microVM) generation.
           example: 80
         envs:
           type: array
@@ -1279,8 +1844,8 @@ components:
             $ref: '#/components/schemas/Env'
         generation:
           type: string
-          description: 'Infrastructure generation: mk2 (containers, 2-10s cold starts)
-            or mk3 (microVMs, sub-25ms cold starts)'
+          description: Infrastructure generation. Jobs always run on mk3 (microVMs);
+            any value sent on input is ignored.
           enum:
           - mk2
           - mk3
@@ -1289,11 +1854,6 @@ components:
           type: string
           description: Container image built by Blaxel when deploying with 'bl deploy'.
             This field is auto-populated during deployment.
-        maxConcurrentTasks:
-          type: integer
-          description: Maximum number of tasks that can run simultaneously within
-            a single execution
-          example: 10
         maxRetries:
           type: integer
           description: Number of automatic retry attempts for failed tasks before
@@ -1374,6 +1934,54 @@ components:
       type: array
       items:
         $ref: '#/components/schemas/JobVolume'
+    LiteVolume:
+      type: object
+      description: LiteVolume is the listing-shape projection of a Volume. Drops events
+        to keep page payloads small.
+      properties:
+        metadata:
+          $ref: '#/components/schemas/LiteVolumeMetadata'
+        spec:
+          $ref: '#/components/schemas/LiteVolumeSpec'
+        state:
+          $ref: '#/components/schemas/VolumeState'
+        status:
+          type: string
+          description: Computed status of the volume.
+        terminatedAt:
+          type: string
+          description: Termination timestamp for soft-deleted volumes.
+    LiteVolumeMetadata:
+      type: object
+      description: Compact metadata for a Volume, returned in listing responses.
+      properties:
+        createdAt:
+          type: string
+        createdBy:
+          type: string
+          description: User or service account that created the volume.
+        displayName:
+          type: string
+        externalId:
+          type: string
+          description: Caller-owned identifier for external lookups.
+        name:
+          type: string
+        updatedAt:
+          type: string
+        updatedBy:
+          type: string
+          description: User or service account that last updated the volume.
+    LiteVolumeSpec:
+      type: object
+      description: Compact spec for a Volume, returned in listing responses.
+      properties:
+        region:
+          type: string
+          description: Region the volume is provisioned in.
+        size:
+          type: integer
+          description: Volume size in gigabytes.
     LocationResponse:
       type: object
       description: Location availability for policies
@@ -1403,6 +2011,7 @@ components:
           type: string
           description: Status of the location
           example: healthy
+      x-stainless-ignore: true
     MCPDefinition:
       type: object
       description: Definition of an MCP from the MCP Hub
@@ -1474,6 +2083,11 @@ components:
             description: Human-readable name for display in the UI. Can contain spaces
               and special characters, max 63 characters.
             example: My Resource
+          externalId:
+            type: string
+            description: Caller-owned identifier for external lookups. Max 64 chars,
+              alphanumeric + dash.
+            example: my-session-123
           labels:
             $ref: '#/components/schemas/MetadataLabels'
           name:
@@ -1522,6 +2136,18 @@ components:
       required:
       - metadata
       - spec
+    ModelList:
+      type: object
+      description: Cursor-paginated list of model gateway endpoints. Returned starting
+        with API version 2026-04-28; older API versions return a bare array.
+      properties:
+        data:
+          type: array
+          description: Page of models.
+          items:
+            $ref: '#/components/schemas/Model'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     ModelRuntime:
       type: object
       description: Configuration identifying which external LLM provider and model
@@ -1623,7 +2249,7 @@ components:
           description: Type of the OAuth
     OwnerFields:
       type: object
-      description: Owner fields for Persistance
+      description: Owner fields for Persistence
       properties:
         createdBy:
           type: string
@@ -1633,6 +2259,113 @@ components:
           type: string
           description: The user or service account who updated the resource
           readOnly: true
+    PaginationMeta:
+      type: object
+      description: Pagination metadata returned alongside a page of listing results.
+        Always present on listing endpoints starting with API version 2026-04-28.
+      properties:
+        hasMore:
+          type: boolean
+          description: True when more pages are available beyond the current one.
+        nextCursor:
+          type: string
+          description: Opaque cursor to pass back as the `cursor` query param for
+            the next page. Empty when there are no more pages.
+        total:
+          type: integer
+          description: Total number of items in the workspace, ignoring the current
+            page's filters. Lets the UI render "page X of Y" without walking the cursor
+            chain. Computed from the hash-only metadata.workspace GSI count, so search
+            (`q`) does not narrow it.
+        totalIsPartial:
+          type: boolean
+          description: True when `total` is a lower bound rather than a complete count.
+            Counting a very large workspace is bounded so the listing stays fast,
+            and this flag says the real number is higher. Clients must not derive
+            a page count from `total` when this is set — keep paging with `nextCursor`
+            until `hasMore` is false.
+    PendingImageShare:
+      type: object
+      description: Pending cross-account image share awaiting approval from the destination
+        workspace
+      allOf:
+      - $ref: '#/components/schemas/TimeFields'
+      - $ref: '#/components/schemas/OwnerFields'
+      - properties:
+          expiresAt:
+            type: string
+            description: The date and time when the pending share expires
+          id:
+            type: string
+            description: Unique identifier for the pending image share
+          imageName:
+            type: string
+            description: Image name (repository)
+          resourceType:
+            type: string
+            description: Resource type (agent, function, sandbox, job)
+          sharedBy:
+            type: string
+            description: User sub who initiated the share
+          sourceAccountId:
+            type: string
+            description: Source account ID
+          sourceWorkspace:
+            type: string
+            description: Source workspace name
+          targetAccountId:
+            type: string
+            description: Target account ID
+          targetWorkspace:
+            type: string
+            description: Target workspace name
+    PendingImageShareRender:
+      type: object
+      description: Rendered pending image share with source/target workspace metadata
+      properties:
+        createdAt:
+          type: string
+          description: Creation date
+        expiresAt:
+          type: string
+          description: Expiration date
+        hasConflict:
+          type: boolean
+          description: Whether the target workspace already has an image with the
+            same name (potential conflict)
+        id:
+          type: string
+          description: Unique identifier for the pending image share
+        imageName:
+          type: string
+          description: Image name (repository)
+        resourceType:
+          type: string
+          description: Resource type (agent, function, sandbox, job)
+        sharedBy:
+          type: string
+          description: User sub who initiated the share
+        sharedByEmail:
+          type: string
+          description: Email of the user who initiated the share
+        sourceAccountId:
+          type: string
+          description: Source account ID
+        sourceWorkspace:
+          type: string
+          description: Source workspace name
+        sourceWorkspaceDisplayName:
+          type: string
+          description: Source workspace display name
+        targetAccountId:
+          type: string
+          description: Target account ID
+        targetWorkspace:
+          type: string
+          description: Target workspace name
+        targetWorkspaceDisplayName:
+          type: string
+          description: Target workspace display name
     PendingInvitation:
       type: object
       description: Pending invitation in workspace
@@ -1676,6 +2409,9 @@ components:
         expiresAt:
           type: string
           description: The date and time when the invitation expires
+        invitationId:
+          type: string
+          description: Opaque invitation identifier
         invitedAt:
           type: string
           description: Invitation date
@@ -1754,9 +2490,23 @@ components:
           $ref: '#/components/schemas/Metadata'
         spec:
           $ref: '#/components/schemas/PolicySpec'
+        usage:
+          $ref: '#/components/schemas/PolicyUsageCounts'
       required:
       - metadata
       - spec
+    PolicyList:
+      type: object
+      description: Cursor-paginated list of policies. Returned starting with API version
+        2026-04-28; older API versions return a bare array.
+      properties:
+        data:
+          type: array
+          description: Page of policies.
+          items:
+            $ref: '#/components/schemas/Policy'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     PolicyLocation:
       type: object
       description: Policy location
@@ -1815,6 +2565,7 @@ components:
       - function
       - agent
       - sandbox
+      - application
     PolicyResourceTypes:
       type: array
       description: PolicyResourceTypes is a local type that wraps a slice of PolicyResourceType
@@ -1844,6 +2595,58 @@ components:
           - flavor
           - maxToken
           example: location
+    PolicyUsageCounts:
+      type: object
+      description: Per-resource counts of how many resources reference a policy. Computed
+        by the policies listing endpoint to avoid client-side fan-out across the agents/models/functions/sandboxes/jobs
+        listings.
+      properties:
+        agents:
+          type: integer
+        functions:
+          type: integer
+        jobs:
+          type: integer
+        models:
+          type: integer
+        sandboxes:
+          type: integer
+    PolicyUsages:
+      type: object
+      description: Resources currently referencing a policy. Returned by GET /policies/{name}/usages
+        so the policies UI can render attachments without fetching the agents/models/functions
+        listings full.
+      properties:
+        agents:
+          type: array
+          description: Names of agents whose spec.policies contains this policy.
+          items:
+            type: object
+            additionalProperties: true
+        functions:
+          type: array
+          description: Names of functions whose spec.policies contains this policy.
+          items:
+            type: object
+            additionalProperties: true
+        jobs:
+          type: array
+          description: Names of jobs whose spec.policies contains this policy.
+          items:
+            type: object
+            additionalProperties: true
+        models:
+          type: array
+          description: Names of models whose spec.policies contains this policy.
+          items:
+            type: object
+            additionalProperties: true
+        sandboxes:
+          type: array
+          description: Names of sandboxes whose spec.policies contains this policy.
+          items:
+            type: object
+            additionalProperties: true
     Port:
       type: object
       description: A port for a resource
@@ -1937,13 +2740,16 @@ components:
         requestHeaders:
           type: object
           description: Those headers will be set in all requests to your preview.
-            This is especially useful to set the Authorization header.
+            This is especially useful to set the Authorization header. At most 20
+            headers and 8 KiB in total unless your quota allows more; X-Blaxel-* headers
+            are reserved.
           additionalProperties:
             type: string
         responseHeaders:
           type: object
           description: Those headers will be set in all responses of your preview.
-            This is especially useful to set the CORS headers.
+            This is especially useful to set the CORS headers. At most 20 headers
+            and 8 KiB in total unless your quota allows more.
           additionalProperties:
             type: string
         ttl:
@@ -2014,6 +2820,13 @@ components:
       description: Proxy configuration for routing sandbox HTTP traffic through the
         platform proxy with MITM inspection and per-destination header/body injection
       properties:
+        allowedDomains:
+          type: array
+          description: List of allowed external domains (allowlist). When set, only
+            these domains are reachable. Supports wildcards (e.g. *.s3.amazonaws.com).
+          items:
+            type: string
+          example: '["api.stripe.com", "api.openai.com", "*.s3.amazonaws.com"]'
         bypass:
           type: array
           description: Domains that bypass the proxy entirely via the NO_PROXY directive.
@@ -2024,12 +2837,37 @@ components:
           items:
             type: string
           example: '["*.s3.amazonaws.com"]'
+        forbiddenDomains:
+          type: array
+          description: List of forbidden external domains (denylist). When set, all
+            domains except these are reachable. Supports wildcards (e.g. *.malware.com).
+            If both allowedDomains and forbiddenDomains are set, allowedDomains takes
+            precedence.
+          items:
+            type: string
+          example: '["*.malware.com", "evil.example.org"]'
         routing:
           type: array
           description: Per-destination routing rules with header/body injection and
             secrets. Use destinations ["*"] for global rules that apply to all destinations.
           items:
             $ref: '#/components/schemas/ProxyTarget'
+    ProxyStandby:
+      type: object
+      description: 'Standby behavior applied by the platform proxy while a matching
+        request waits on its upstream response headers. Preview: requires the sandbox-standby
+        feature on the workspace (listed by GET /features once enabled).'
+      properties:
+        afterSeconds:
+          type: integer
+          description: Seconds a matching request must wait on its upstream response
+            before the sandbox is put in standby. Defaults to 1.
+          example: 1
+        enabled:
+          type: boolean
+          description: Whether to put the sandbox in standby while a matching request
+            waits on its upstream response
+          example: true
     ProxyTarget:
       type: object
       description: Routing rule that injects headers and body fields into requests
@@ -2065,6 +2903,8 @@ components:
           additionalProperties:
             type: string
           example: '{"stripe-key": "sk-live-abc123..."}'
+        standby:
+          $ref: '#/components/schemas/ProxyStandby'
     PublicIp:
       type: object
       properties:
@@ -2116,6 +2956,10 @@ components:
         location:
           type: string
           description: Region display name
+        mk31Available:
+          type: boolean
+          description: Whether this region supports mk3.1 (blaxel nodes). Required
+            for Application and Job deployments.
         name:
           type: string
           description: Region name
@@ -2128,6 +2972,13 @@ components:
       type: object
       description: Repository
       properties:
+        linkedBy:
+          type: string
+          description: User who linked this GitHub repository. Set by the server once
+            it has checked that this user can reach the repository through the Blaxel
+            GitHub App; pushes to the repository only deploy an agent whose link has
+            one. Any value sent by a client is ignored.
+          readOnly: true
         type:
           type: string
           description: Repository type
@@ -2284,6 +3135,15 @@ components:
         resume from standby in under 25ms and automatically scale to zero after inactivity,
         preserving memory state including running processes and filesystem.
       properties:
+        archive:
+          $ref: '#/components/schemas/SandboxArchive'
+        errors:
+          type: array
+          description: Infrastructure failures recorded on the sandbox, oldest first
+            (read-only, managed by the system)
+          items:
+            $ref: '#/components/schemas/SandboxInfrastructureError'
+          readOnly: true
         events:
           $ref: '#/components/schemas/CoreEvents'
         expiresIn:
@@ -2292,19 +3152,120 @@ components:
             based on TTL and lifecycle policies. Only present for sandboxes with lifecycle
             configured.
           readOnly: true
+        forkedFrom:
+          $ref: '#/components/schemas/SandboxForkOrigin'
         lastUsedAt:
           type: string
           description: Last time the sandbox was used (read-only, managed by the system)
           readOnly: true
         metadata:
           $ref: '#/components/schemas/Metadata'
+        nodeGeneration:
+          type: string
+          description: Infrastructure generation this sandbox is deployed on (mk3.0
+            or mk3.1).
+          readOnly: true
         spec:
           $ref: '#/components/schemas/SandboxSpec'
+        state:
+          type: string
+          description: Current state of the sandbox (read-only, managed by the system)
+          enum:
+          - RUNNING
+          - STANDBY
+          readOnly: true
         status:
           $ref: '#/components/schemas/Status'
       required:
       - metadata
       - spec
+    SandboxArchive:
+      type: object
+      description: State of the filesystem archive of a sandbox. An archive holds
+        the writable filesystem changes and the process configurations of the sandbox,
+        not its memory, so restoring it produces a sandbox with the same disk state
+        and freshly started processes.
+      properties:
+        createdAt:
+          type: string
+          description: When the archive was created (read-only)
+          readOnly: true
+        generation:
+          type: string
+          description: Infrastructure generation the archive was taken from (read-only)
+          readOnly: true
+          example: mk3.0
+        key:
+          type: string
+          description: Storage key of the archive (read-only)
+          readOnly: true
+          example: my-workspace/my-sandbox.tar
+        restore:
+          $ref: '#/components/schemas/SandboxArchiveRestore'
+        restoreStartedAt:
+          type: string
+          description: When the restore of the archive started, while the sandbox
+            is being unarchived (read-only)
+          readOnly: true
+        size:
+          type: integer
+          description: Size of the archive in bytes (read-only)
+          readOnly: true
+        startedAt:
+          type: string
+          description: When the archive was started, while the filesystem of the sandbox
+            is still being uploaded (read-only)
+          readOnly: true
+    SandboxArchiveRestore:
+      type: object
+      description: Progress of the restore of a sandbox archive. A restore writes
+        the archived filesystem over the image the sandbox booted from, which takes
+        as long as the archive is big; the sandbox answers and its terminal is reachable
+        throughout, but nothing may write to its filesystem until the restore is done.
+      properties:
+        files:
+          type: integer
+          description: Number of files restored so far (read-only)
+          readOnly: true
+        restoredBytes:
+          type: integer
+          description: Bytes of the archive restored so far (read-only)
+          readOnly: true
+        state:
+          type: string
+          description: Phase of the restore (read-only)
+          enum:
+          - downloading
+          - extracting
+          - relaunching
+          - succeeded
+          - failed
+          readOnly: true
+          example: extracting
+        totalBytes:
+          type: integer
+          description: Total size of the archive being restored in bytes, absent when
+            the store did not announce it (read-only)
+          readOnly: true
+    SandboxCreationOptions:
+      type: object
+      description: Optional Hub template settings applied by the console without additional
+        sandbox creation lookups.
+      properties:
+        extraArgs:
+          maxProperties: 8
+          type: object
+          description: Kernel selection arguments copied into runtime.extraArgs. At
+            most 8 entries.
+          additionalProperties:
+            type: string
+        volumes:
+          maxItems: 5
+          type: array
+          description: Volume attachments included in the creation request. At most
+            5 attachments per template.
+          items:
+            $ref: '#/components/schemas/VolumeAttachment'
     SandboxDefinition:
       type: object
       description: Pre-configured sandbox template available in the Sandbox Hub for
@@ -2312,7 +3273,7 @@ components:
       properties:
         categories:
           type: array
-          description: Categories of the defintion
+          description: Categories of the definition
           items:
             type: object
             additionalProperties: true
@@ -2320,9 +3281,11 @@ components:
           type: boolean
           description: If the definition is coming soon
           example: false
+        creationOptions:
+          $ref: '#/components/schemas/SandboxCreationOptions'
         description:
           type: string
-          description: Description of the defintion
+          description: Description of the definition
           example: Python environment with data science libraries pre-installed
         displayName:
           type: string
@@ -2339,13 +3302,21 @@ components:
         icon:
           type: string
           description: Icon of the definition
+        iconDark:
+          type: string
+          description: Nonempty dark-mode icon URL in responses. Blank inputs use
+            the resolved light-mode icon.
+        iconLight:
+          type: string
+          description: Nonempty light-mode icon URL in responses. Blank inputs use
+            icon, iconDark, then the default Hub icon.
         image:
           type: string
           description: Image of the Sandbox definition
           example: blaxel/python-data-science:latest
         longDescription:
           type: string
-          description: Long description of the defintion
+          description: Long description of the definition
         memory:
           type: integer
           description: Memory of the Sandbox definition in MB
@@ -2364,8 +3335,8 @@ components:
           description: URL of the definition
     SandboxError:
       type: object
-      description: Error response returned by the CreateSandbox endpoint with extended
-        details about the failure
+      description: Error response returned by the CreateSandbox and ForkSandbox endpoints
+        with extended details about the failure
       properties:
         code:
           type: string
@@ -2404,6 +3375,111 @@ components:
       required:
       - code
       - message
+    SandboxForkOrigin:
+      type: object
+      description: 'The sandbox (and snapshot, when there was one) a forked sandbox
+        was created from. It is a link kept for context: the fork does not depend
+        on either, and both may have been deleted since.'
+      properties:
+        sandbox:
+          type: string
+          description: Name of the sandbox the fork was created from. For a fork of
+            a snapshot, the sandbox that snapshot was captured from.
+          example: my-sandbox
+        snapshotId:
+          type: string
+          description: Identifier of the snapshot the fork was created from. Empty
+            when the fork copied the source sandbox's live state directly.
+          example: snap_abc123
+    SandboxForkRequest:
+      type: object
+      description: Request body for forking a sandbox into an application. Creates
+        a new application or adds a canary revision to an existing one.
+      properties:
+        customDomain:
+          type: string
+          description: Custom domain for the application
+        envs:
+          type: array
+          description: Environment variables the fork runs with, on top of the ones
+            the source has. A variable the source already carries takes this value
+            in the fork, one it does not is added, and every other variable of the
+            source is kept.
+          items:
+            $ref: '#/components/schemas/Env'
+        lifecycle:
+          $ref: '#/components/schemas/SandboxLifecycle'
+        port:
+          type: integer
+          description: Port to expose from the sandbox
+          example: 8080
+        prefix:
+          type: string
+          description: URL prefix for the application
+        snapshotId:
+          type: string
+          description: Snapshot ID to fork from. When set, the fork is created from
+            that existing snapshot (and an application revision references it). When
+            omitted, a fork to a sandbox copies the source sandbox's live state directly
+            and no snapshot is persisted; a fork to an application still takes a snapshot,
+            since its revision references one.
+        targetName:
+          type: string
+          description: Name of the target application to create or update
+          example: my-app
+        targetType:
+          type: string
+          description: Target resource type to fork into
+          example: application
+        traffic:
+          type: integer
+          description: Traffic percentage for canary deployment (0-100). When set
+            on an existing target, creates a new revision with this traffic percentage.
+          example: 10
+      required:
+      - targetType
+      - targetName
+    SandboxForkResponse:
+      type: object
+      description: Response returned after forking a sandbox. Contains either the
+        new sandbox or application depending on the fork type.
+      properties:
+        name:
+          type: string
+          description: Name of the created or updated resource
+        snapshotId:
+          type: string
+          description: The snapshot ID the fork was created from. Set only when the
+            fork went through a snapshot, meaning an explicit snapshotId was supplied
+            or the fork target is an application. Empty when the fork copied the source
+            sandbox's live state directly.
+        type:
+          type: string
+          description: Type of resource that was created (sandbox or application)
+          enum:
+          - sandbox
+          - application
+    SandboxInfrastructureError:
+      type: object
+      description: Infrastructure failure the compute plane reported for a sandbox
+      properties:
+        code:
+          type: string
+          description: Stable code of the failure pattern
+          example: VM_NETWORK_FAILURE
+        fatal:
+          type: boolean
+          description: Whether the failure was terminal, putting the sandbox in FAILED,
+            as opposed to being cleared by a restart
+        instance:
+          type: string
+          description: Instance the failure was reported for
+        message:
+          type: string
+          description: Reason reported with the failure
+        time:
+          type: string
+          description: Time at which the failure was recorded
     SandboxLifecycle:
       type: object
       description: Lifecycle configuration controlling automatic sandbox deletion
@@ -2421,36 +3497,76 @@ components:
             access (e.g., '1h', '24h', '7d'). Defaults to 5m. Subject to maximum quota
             limits.
           example: 24h
+    SandboxList:
+      type: object
+      description: Cursor-paginated list of sandboxes. Returned starting with API
+        version 2026-04-28; older API versions return a bare array.
+      properties:
+        data:
+          type: array
+          description: Page of sandboxes. Items use the lite shape (no inline event
+            history) to keep the page payload small, matching the unpaginated response.
+          items:
+            $ref: '#/components/schemas/Sandbox'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     SandboxNetwork:
       type: object
-      description: Network configuration for a sandbox including domain filtering,
-        egress IP binding, and proxy settings
+      description: Network configuration for a sandbox including subnet, firewall
+        rulesets, domain filtering, egress IP binding, and proxy settings
       properties:
         allowedDomains:
           type: array
-          description: List of allowed external domains (allowlist). When set, only
-            these domains are reachable. Supports wildcards (e.g. *.s3.amazonaws.com).
+          description: 'Deprecated: use proxy.allowedDomains instead. List of allowed
+            external domains (allowlist). Kept for backward compatibility.'
           items:
             type: string
           example: '["api.stripe.com", "api.openai.com", "*.s3.amazonaws.com"]'
         egress:
           $ref: '#/components/schemas/EgressConfig'
+        firewall:
+          $ref: '#/components/schemas/FirewallConfig'
         forbiddenDomains:
           type: array
-          description: List of forbidden external domains (denylist). When set, all
-            domains except these are reachable. Supports wildcards (e.g. *.malware.com).
-            If both allowedDomains and forbiddenDomains are set, allowedDomains takes
-            precedence.
+          description: 'Deprecated: use proxy.forbiddenDomains instead. List of forbidden
+            external domains (denylist). Kept for backward compatibility.'
           items:
             type: string
           example: '["*.malware.com", "evil.example.org"]'
         proxy:
           $ref: '#/components/schemas/ProxyConfig'
+        subnet:
+          type: string
+          description: Subnet name for the sandbox. Takes priority over any subnet
+            derived from egress config. Defaults to "default" when absent.
+          example: default
+    SandboxRestoreResponse:
+      type: object
+      description: Result of restoring a sandbox to one of its snapshots. The sandbox
+        keeps its name and URLs; everything it held since the snapshot was taken is
+        gone.
+      properties:
+        name:
+          type: string
+          description: Name of the restored sandbox
+        snapshotId:
+          type: string
+          description: Snapshot the sandbox was restored from
+      required:
+      - name
+      - snapshotId
     SandboxRuntime:
       type: object
       description: Runtime configuration defining how the sandbox VM is provisioned
         and its resource limits
       properties:
+        diskPercent:
+          type: integer
+          description: Maximum share of the sandbox memory its filesystem can use,
+            in percent (10-95). The filesystem is held in memory, so files written
+            count against the sandbox memory. Defaults to 80. mk3.1 only. Immutable
+            after creation.
+          example: 80
         envs:
           type: array
           description: Environment variables injected into the sandbox. Supports Kubernetes
@@ -2462,6 +3578,27 @@ components:
           description: Absolute expiration timestamp in ISO 8601 format when the sandbox
             will be deleted
           example: "2025-12-31T23:59:59Z"
+        extraArgs:
+          type: object
+          description: 'Extra arguments for kernel selection. Supported keys: ''iptables'',
+            ''nfs'' (mk3.0), ''tun'', ''android'' and ''landlock'' (mk3.1). The android
+            variant includes tun and iptables and cannot be combined with nfs. The
+            landlock variant enables the Landlock LSM, includes tun and iptables,
+            and cannot be combined with android or nfs. Android and landlock requests
+            are rejected if routing selects mk3.0. ''kernelExtensions'' (mk3.1, android
+            only for now) switches on the selected kernel''s loadable modules and
+            kernel tracing (eBPF, kprobes, perf); without it they are disabled, even
+            for root. ''kernelPreview'' (mk3.1) selects the preview kernel, the next
+            kernel version offered before it becomes the default; it has the default
+            kernel''s features (iptables included), cannot be combined with landlock
+            or nfs, and is rejected if routing selects mk3.0. Together with android
+            it selects the android variant on the preview kernel (tun, iptables and
+            a dedicated egress gateway included); without android it cannot be combined
+            with tun or a dedicated egress gateway. Values: ''enabled'' or ''disabled''.
+            Determines which kernel variant the workload runs on. Immutable after
+            creation.'
+          additionalProperties:
+            type: string
         image:
           type: string
           description: Sandbox image to use. Can be a public Blaxel image (e.g., blaxel/base-image:latest)
@@ -2474,11 +3611,342 @@ components:
           example: 4096
         ports:
           $ref: '#/components/schemas/Ports'
+        resolvedImage:
+          type: string
+          description: Build the image resolved to when the sandbox was created, as
+            the image with its tag replaced by the build tag, followed by the build
+            digest when one is recorded. Set by the platform at creation and kept
+            while the instance runs; a value sent by a client is ignored.
+          readOnly: true
+          example: blaxel/base-image:2026-11-10-4f2c1a
+        standbyGracePeriodSeconds:
+          type: integer
+          description: 'Seconds the sandbox gets after a SIGUSR2 to prepare before
+            it goes to standby (scale to zero). The workload can say it is done earlier
+            by writing to $BLAXEL_STANDBY_READY_FILE. Defaults to 0: no signal, immediate
+            standby.'
+          example: 10
+        terminationGracePeriodSeconds:
+          type: integer
+          description: Duration in seconds the pod needs to terminate gracefully.
+            Defaults to 0 for immediate termination.
+          example: 30
         ttl:
           type: string
-          description: Time-to-live duration after which the sandbox is automatically
-            deleted (e.g., '30m', '24h', '7d')
+          description: 'Max-age from creation: the sandbox is deleted this long after
+            it is created, regardless of activity (not an idle timeout). Units s,
+            m, h, d, w (e.g., ''30m'', ''24h'', ''7d'', ''2w''), minimum ''5m''. For
+            idle-based cleanup, use a lifecycle expiration policy of type ttl-idle.'
           example: 24h
+    SandboxScheduleEntry:
+      type: object
+      description: A scheduled task that executes a process inside the sandbox at
+        specified times. Stored in the dedicated schedules table (no longer embedded
+        in the sandbox spec).
+      properties:
+        createdAt:
+          type: string
+          description: Creation timestamp (read-only).
+          readOnly: true
+        id:
+          type: string
+          description: Unique identifier for this schedule within its sandbox. Auto-generated
+            if not provided.
+          example: schedule-0
+        input:
+          $ref: '#/components/schemas/SandboxScheduleInput'
+        maxExecutions:
+          type: integer
+          description: Maximum number of execution records kept for this schedule.
+            Once reached, recording a new execution deletes the oldest. Defaults to
+            100.
+          example: 100
+        sandbox:
+          type: string
+          description: Name of the sandbox this schedule belongs to.
+          readOnly: true
+        type:
+          type: string
+          description: Type of schedule timing. 'cron' for recurring (5-field expression),
+            'at' for a specific RFC 3339 datetime, 'sleep' for a duration from now
+            (resolved to 'at' on creation).
+          enum:
+          - cron
+          - at
+          - sleep
+          example: cron
+        value:
+          type: string
+          description: 'Timing value. For ''cron'': a 5-field cron expression (e.g.
+            ''0 8 * * 1-5''). For ''at'': an RFC 3339 datetime (e.g. ''2026-07-01T09:00:00Z'').
+            For ''sleep'': a duration (e.g. ''2h'', ''30m'', ''7d'').'
+          example: 0 8 * * 1-5
+    SandboxScheduleEntryList:
+      type: object
+      description: Cursor-paginated list of a sandbox's schedule definitions.
+      properties:
+        data:
+          type: array
+          description: Page of schedule definitions.
+          items:
+            $ref: '#/components/schemas/SandboxScheduleEntry'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+    SandboxScheduleExecution:
+      type: object
+      description: One recorded execution of a sandbox schedule. status and statusCode
+        describe whether the scheduler's process submission was accepted; the scheduler
+        does not wait for the process to finish. Stored in the dedicated scheduleexecutions
+        table.
+      properties:
+        createdAt:
+          type: string
+          description: Creation timestamp (read-only).
+          readOnly: true
+        error:
+          type: string
+          description: Reason the execution failed, naming the resource that could
+            not be reached. Empty when the command was accepted by the sandbox.
+          example: sandbox my-sandbox is not reachable at https://xxx.us-pdx-1.bl.run
+            (HTTP 404)
+        executedAt:
+          type: string
+          description: RFC 3339 time at which the command was submitted.
+          example: "2026-07-01T09:00:00Z"
+        id:
+          type: string
+          description: Unique id of this execution within the schedule.
+          example: "00000000000000000042"
+        processName:
+          type: string
+          description: Name of the process started in the sandbox for this execution,
+            used to look up its logs.
+          example: training-job
+        sandbox:
+          type: string
+          description: Name of the sandbox this execution belongs to.
+          readOnly: true
+        scheduleId:
+          type: string
+          description: Id of the schedule this execution belongs to.
+          example: schedule-0
+        status:
+          type: string
+          description: Whether submitting the process request was accepted. This is
+            not the process completion status.
+          enum:
+          - succeeded
+          - failed
+          readOnly: true
+        statusCode:
+          type: integer
+          description: HTTP status code returned when the scheduled command was submitted
+            to the sandbox (0 if the sandbox could not be reached). 2xx/3xx means
+            the command was accepted.
+          example: 200
+        timeout:
+          type: integer
+          description: Process timeout in seconds for this execution. The UI uses
+            it to scope the log view to [executedAt, executedAt+timeout]. 0 when the
+            schedule set no timeout.
+          example: 600
+    SandboxScheduleExecutionList:
+      type: object
+      description: Cursor-paginated list of a sandbox's schedule execution history
+        (across all its schedules).
+      properties:
+        data:
+          type: array
+          description: Page of schedule executions.
+          items:
+            $ref: '#/components/schemas/SandboxScheduleExecution'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+    SandboxScheduleExecutionStatusMetrics:
+      type: object
+      description: Schedule execution counts grouped by submission acceptance status.
+      properties:
+        failed:
+          type: integer
+          description: Number of process submissions that were not accepted.
+        succeeded:
+          type: integer
+          description: Number of process submissions accepted by the sandbox.
+    SandboxScheduleInput:
+      type: object
+      description: Process execution configuration for a scheduled sandbox task
+      properties:
+        command:
+          type: string
+          description: Shell command to execute inside the sandbox
+          example: python train.py --epochs 10
+        env:
+          type: object
+          description: Environment variables to set for the process. May contain secrets,
+            so values are encrypted at rest and masked in API responses.
+          additionalProperties:
+            type: string
+        keepAlive:
+          type: boolean
+          description: Keep the sandbox alive (disable scale-to-zero) while the process
+            runs. Defaults to true.
+          example: true
+        name:
+          type: string
+          description: Optional name for the process (used to retrieve status/logs)
+          example: training-job
+        timeout:
+          type: integer
+          description: Timeout in seconds for the process. Defaults to 600 (10 minutes).
+            Set to 0 for no timeout.
+          example: 3600
+        workingDir:
+          type: string
+          description: Working directory for the command
+          example: /app
+    SandboxScheduleMetrics:
+      type: object
+      description: Workspace sandbox scheduling metrics for a UTC minute window. since
+        is inclusive and until is exclusive.
+      properties:
+        executions:
+          type: integer
+          description: Number of schedule execution submissions in the selected window.
+        executionsByStatus:
+          $ref: '#/components/schemas/SandboxScheduleExecutionStatusMetrics'
+        sandboxes:
+          type: integer
+          description: Number of active sandboxes in the workspace.
+        schedules:
+          type: integer
+          description: Number of schedules in the workspace.
+        since:
+          type: string
+          description: Inclusive beginning of the metrics window, normalized to a
+            UTC minute.
+        until:
+          type: string
+          description: Exclusive end of the metrics window, normalized to a UTC minute.
+    SandboxSnapshot:
+      type: object
+      description: 'A point-in-time snapshot of a sandbox. It is a workspace-level
+        object: it outlives the sandbox it was captured from, and can be restored
+        onto a sandbox or forked into a new sandbox or application on its own.'
+      properties:
+        createdAt:
+          type: string
+          description: When the snapshot was created
+        createdBy:
+          type: string
+          description: Who created the snapshot
+        id:
+          type: string
+          description: Identifier of the snapshot, unique in the workspace. Workspace-level
+            routes address the snapshot by it.
+          readOnly: true
+          example: snap_abc123
+        name:
+          type: string
+          description: Display name of the snapshot, unique among the snapshots of
+            the sandbox it was captured from. Defaults to the identifier.
+          example: my-snapshot
+        sandboxName:
+          type: string
+          description: Name of the source sandbox. Kept for compatibility, read source.name
+            instead.
+        source:
+          $ref: '#/components/schemas/SandboxSnapshotSource'
+        spec:
+          $ref: '#/components/schemas/SandboxSnapshotSpec'
+        status:
+          type: string
+          description: Status of the snapshot (pending, ready, failed)
+          example: ready
+        workspace:
+          type: string
+          description: Workspace owning the snapshot
+      required:
+      - workspace
+      - name
+      - id
+      - createdAt
+      - status
+    SandboxSnapshotList:
+      type: object
+      description: Cursor-paginated list of snapshots. Returned starting with API
+        version 2026-04-28; older API versions return a bare array.
+      properties:
+        data:
+          type: array
+          description: Page of snapshots.
+          items:
+            $ref: '#/components/schemas/SandboxSnapshot'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+    SandboxSnapshotRequest:
+      type: object
+      description: Request body for creating a snapshot. The source object is required
+        at the root endpoint and implied by the path on the nested one.
+      properties:
+        name:
+          type: string
+          description: Display name of the snapshot, unique among the snapshots of
+            the sandbox it is captured from; the same name may be reused on another
+            sandbox. Defaults to the snapshot identifier when absent.
+          example: my-snapshot
+        source:
+          $ref: '#/components/schemas/SandboxSnapshotSource'
+    SandboxSnapshotSource:
+      type: object
+      description: The object a snapshot was captured from.
+      properties:
+        deleted:
+          type: boolean
+          description: Whether the source object has since been deleted. The snapshot
+            stays usable, the link is only kept for context.
+          readOnly: true
+        kind:
+          type: string
+          description: Kind of the object the snapshot was captured from. Defaults
+            to sandbox, the only kind that can be captured today.
+          enum:
+          - sandbox
+          example: sandbox
+          default: sandbox
+        name:
+          type: string
+          description: Name of the object the snapshot was captured from
+      required:
+      - name
+    SandboxSnapshotSpec:
+      type: object
+      description: The configuration a snapshot carries, so a sandbox or an application
+        can be created from it once its source object is gone.
+      properties:
+        generation:
+          type: string
+          description: Infrastructure generation the snapshot was captured on. A snapshot
+            only restores on the generation it came from.
+          enum:
+          - mk2
+          - mk3
+        image:
+          type: string
+          description: Image the source object ran
+        memory:
+          type: integer
+          description: Memory in MB the source object ran with
+        ports:
+          $ref: '#/components/schemas/Ports'
+        region:
+          type: string
+          description: Region holding the snapshot. Restores and forks land in it.
+        volumes:
+          $ref: '#/components/schemas/VolumeAttachments'
+    SandboxSnapshots:
+      type: array
+      items:
+        $ref: '#/components/schemas/SandboxSnapshot'
     SandboxSpec:
       type: object
       description: Configuration for a sandbox including its image, memory, ports,
@@ -2502,6 +3970,53 @@ components:
           $ref: '#/components/schemas/SandboxRuntime'
         volumes:
           $ref: '#/components/schemas/VolumeAttachments'
+        vpc:
+          type: string
+          description: VPC name for the sandbox. Defaults to "default" when absent.
+          example: default
+    Secret:
+      type: object
+      description: Workspace secret, referenced from proxy routing as {{SECRET:name}}.
+        Values are write-only and can never be read back. Every upsert stores a new
+        immutable version and the latest one is resolved at runtime, only for requests
+        to its destinations.
+      properties:
+        createdAt:
+          type: string
+          description: The date and time when the secret was first created
+          readOnly: true
+        destinations:
+          type: array
+          description: 'Destinations the secret resolves for, same syntax as routing
+            destinations: a host, optionally followed by a path glob. The secret is
+            never substituted toward any other destination.'
+          items:
+            type: string
+          example: '["api.stripe.com", "api.example.com/v1/*"]'
+        name:
+          type: string
+          description: Case-sensitive secret name
+        status:
+          type: string
+          description: Delivery of the latest change to every region. Absent once
+            every region applied it; PENDING while a region has not yet; DEGRADED
+            when a region has been behind for more than 15 minutes; DELETING for a
+            deleted secret not yet removed from every region.
+          enum:
+          - PENDING
+          - DEGRADED
+          - DELETING
+          readOnly: true
+        updatedAt:
+          type: string
+          description: The date and time of the latest version
+          readOnly: true
+        value:
+          type: string
+          description: Secret value. Write-only, never returned by the API
+      required:
+      - name
+      - destinations
     Status:
       type: string
       description: Deployment status of a resource deployed on Blaxel
@@ -2516,6 +4031,9 @@ components:
       - DEPLOYING
       - DEPLOYED
       - BUILT
+      - ARCHIVING
+      - ARCHIVED
+      - UNARCHIVING
       readOnly: true
     Template:
       type: object
@@ -2594,7 +4112,7 @@ components:
           example: true
     TimeFields:
       type: object
-      description: Time fields for Persistance
+      description: Time fields for Persistence
       properties:
         createdAt:
           type: string
@@ -2616,7 +4134,9 @@ components:
           example: true
         id:
           type: string
-          description: The id of the trigger
+          description: Identifier of the trigger. Optional — the server auto-generates
+            a unique id when one is not provided, and disambiguates duplicates within
+            a resource.
           example: trigger-1
         type:
           type: string
@@ -2659,6 +4179,10 @@ components:
           description: The tasks configuration of the cronjob
           items:
             $ref: '#/components/schemas/TriggerConfigurationTask'
+        tasksRef:
+          type: string
+          description: Where this trigger's task list is stored (server-managed)
+          readOnly: true
         timeout:
           type: integer
           description: The timeout in seconds for async triggers (max 900s, MK3 only)
@@ -2718,8 +4242,10 @@ components:
       - spec
     VolumeAttachment:
       type: object
-      description: Configuration for attaching a persistent volume to a sandbox at
-        a specific filesystem path
+      description: Configuration for attaching a volume to a sandbox at a specific
+        filesystem path. Defaults to a persistent volume; set type to "ephemeral"
+        for disk-backed scratch space created with the sandbox and destroyed when
+        it stops.
       properties:
         mountPath:
           type: string
@@ -2728,27 +4254,51 @@ components:
           example: /mnt/data
         name:
           type: string
-          description: Name of the volume resource to attach (must exist in the same
-            workspace and region)
+          description: For persistent volumes, the name of the volume resource to
+            attach (must exist in the same workspace and region). For ephemeral volumes,
+            an identifier used to reference the volume internally.
           example: my-volume
         readOnly:
           type: boolean
           description: If true, the volume is mounted read-only and cannot be modified
             by the sandbox
           example: false
+        sizeMb:
+          type: integer
+          description: Storage capacity in megabytes. Required for ephemeral volumes,
+            ignored for persistent volumes.
+          example: 102400
+        type:
+          type: string
+          description: Type of volume. Defaults to "persistent" (an existing volume
+            resource). Use "ephemeral" for temporary disk-backed storage created with
+            the sandbox.
+          enum:
+          - persistent
+          - ephemeral
+          example: persistent
     VolumeAttachments:
       type: array
       items:
         $ref: '#/components/schemas/VolumeAttachment'
+    VolumeList:
+      type: object
+      description: Cursor-paginated list of volumes. Returned starting with API version
+        2026-04-28; older API versions return a bare array. Items use the lite shape
+        (no inline event history).
+      properties:
+        data:
+          type: array
+          description: Page of volumes.
+          items:
+            $ref: '#/components/schemas/LiteVolume'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
     VolumeSpec:
       type: object
       description: Immutable volume configuration set at creation time (size and region
         cannot be changed after creation)
       properties:
-        infrastructureId:
-          type: string
-          description: The internal infrastructure resource identifier for this volume
-          readOnly: true
         region:
           type: string
           description: Deployment region for the volume (e.g., us-pdx-1, eu-lon-1).
@@ -2876,6 +4426,11 @@ components:
           accountId:
             type: string
             description: Workspace account id
+          basetenTeamId:
+            type: string
+            description: Baseten team this workspace was provisioned for; absent on
+              native workspaces
+            readOnly: true
           displayName:
             type: string
             description: Workspace display name
@@ -2885,6 +4440,8 @@ components:
             description: Group-to-role mappings for directory sync (SCIM) group membership
             items:
               $ref: '#/components/schemas/GroupWorkspaceMapping'
+          hipaaInfo:
+            $ref: '#/components/schemas/WorkspaceHipaaInfo'
           id:
             type: string
             description: Autogenerated unique workspace id
@@ -2899,6 +4456,15 @@ components:
             type: string
             description: Workspace write region
             example: us-west-2
+          resourceCounts:
+            type: object
+            description: Per-resource counts (agents, functions, models, sandboxes,
+              policies, jobs, volumes, drives, volumetemplates, integrationconnections,
+              previews, customdomains, serviceaccounts, images). Only populated when
+              GetWorkspace is called with ?countResources=true.
+            additionalProperties:
+              type: integer
+            readOnly: true
           runtime:
             $ref: '#/components/schemas/WorkspaceRuntime'
           status:
@@ -2918,6 +4484,61 @@ components:
             type: string
             description: Reason for current status (only set for error status)
             readOnly: true
+    WorkspaceAvailability:
+      type: object
+      description: Result of a workspace-name availability check.
+      properties:
+        available:
+          type: boolean
+          description: Whether the requested workspace name is available.
+        message:
+          type: string
+          description: Human-readable explanation suitable for display in the UI.
+            Empty when available.
+        reason:
+          type: string
+          description: Machine-readable reason explaining why the name is unavailable.
+            Empty when available.
+          enum:
+          - taken
+          - forbidden_reserved
+          - forbidden_blaxel
+          - forbidden_v_prefix
+    WorkspaceHipaaInfo:
+      type: object
+      description: HIPAA compliance state for a workspace. `accountEnabled` mirrors
+        the account-level `hipaa_compliance` addon (set server-side from operator
+        tooling and Stripe billing events). `unsafe` records a per-workspace opt-out
+        toggled from workspace settings; absent when the account does not have the
+        addon.
+      properties:
+        accountEnabled:
+          type: boolean
+          description: True when the parent account has the HIPAA compliance addon
+            active. Set server-side from operator tooling and Stripe billing events;
+            cannot be changed from workspace settings.
+        unsafe:
+          $ref: '#/components/schemas/WorkspaceHipaaUnsafe'
+    WorkspaceHipaaUnsafe:
+      type: object
+      description: Per-workspace HIPAA opt-out record. Toggled from workspace settings;
+        the backend stamps `updatedBy` and `updatedAt`.
+      properties:
+        enabled:
+          type: boolean
+          description: True marks this workspace as HIPAA-unsafe (NOT compliant),
+            overriding the account-level addon. False marks the workspace as HIPAA
+            compliant.
+        updatedAt:
+          type: string
+          description: RFC3339 timestamp when the opt-out was last toggled. Stamped
+            server-side.
+          readOnly: true
+        updatedBy:
+          type: string
+          description: User id (sub) of the actor that last toggled this opt-out.
+            Stamped server-side.
+          readOnly: true
     WorkspaceRuntime:
       type: object
       description: Runtime configuration for the workspace infrastructure
@@ -2927,6 +4548,17 @@ components:
           description: Infrastructure generation version for the workspace (affects
             available features and deployment behavior)
           example: mk3
+        sandbox:
+          $ref: '#/components/schemas/WorkspaceSandboxSettings'
+    WorkspaceSandboxSettings:
+      type: object
+      description: Workspace-wide sandbox configuration that applies to all sandbox
+        deployments in the workspace.
+      properties:
+        disableProcessLogging:
+          type: boolean
+          description: When true, sandbox deployments in this workspace set SANDBOX_DISABLE_PROCESS_LOGGING=true
+            to disable per-process stdout/stderr logging. Requires sandbox-api v0.2.28+.
     WorkspaceUser:
       type: object
       description: Workspace user
@@ -2949,6 +4581,12 @@ components:
         given_name:
           type: string
           description: Workspace user given name
+        mfa_enabled:
+          type: boolean
+          description: Whether the user has at least one verified MFA factor. Omitted
+            when the caller is not entitled to see it (only workspace admins and owners
+            see other members' MFA status) and for pending invitations, which have
+            no account yet.
         role:
           type: string
           description: Workspace user role
@@ -2982,6 +4620,11 @@ components:
             agents:update: Update agents
             apiKey:list: List API keys
             apiKey:write: Create and delete API keys
+            applications:create: Create applications
+            applications:delete: Delete applications
+            applications:get: Get application details
+            applications:list: List applications
+            applications:update: Update applications
             configurations:list: List configurations
             customdomains:create: Create custom domains
             customdomains:delete: Delete custom domains
@@ -3020,6 +4663,9 @@ components:
             sandboxes:list: List sandboxes
             sandboxes:update: Update sandboxes
             sandboxhub:list: List sandbox hub resources
+            secrets:create: Create secrets
+            secrets:delete: Delete secrets
+            secrets:list: List secrets
             templates:get: Get template details
             templates:list: List templates
             volumeTemplates:create: Create volume templates
@@ -3052,6 +4698,11 @@ components:
             agents:update: Update agents
             apiKey:list: List API keys
             apiKey:write: Create and delete API keys
+            applications:create: Create applications
+            applications:delete: Delete applications
+            applications:get: Get application details
+            applications:list: List applications
+            applications:update: Update applications
             configurations:list: List configurations
             customdomains:create: Create custom domains
             customdomains:delete: Delete custom domains
@@ -3090,6 +4741,9 @@ components:
             sandboxes:list: List sandboxes
             sandboxes:update: Update sandboxes
             sandboxhub:list: List sandbox hub resources
+            secrets:create: Create secrets
+            secrets:delete: Delete secrets
+            secrets:list: List secrets
             templates:get: Get template details
             templates:list: List templates
             volumeTemplates:create: Create volume templates
@@ -3120,18 +4774,26 @@ openapi: 3.0.3
 paths:
   /agents:
     get:
-      description: Returns all AI agents deployed in the workspace. Each agent includes
+      description: Returns AI agents deployed in the workspace. Each agent includes
         its deployment status, runtime configuration, and global inference endpoint
-        URL.
+        URL. Starting with API version 2026-04-28 the response is wrapped in `{data,
+        meta}` and supports cursor pagination via the `cursor` and `limit` query parameters;
+        older versions keep returning a bare array with all agents.
       operationId: ListAgents
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - $ref: '#/components/parameters/ExternalIdFilter'
+      - $ref: '#/components/parameters/ListingStatus'
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/Agent'
-                type: array
+                $ref: '#/components/schemas/AgentList'
           description: successful operation
         "401":
           content:
@@ -3261,13 +4923,6 @@ paths:
       description: Returns detailed information about an agent including its current
         deployment status, configuration, events history, and inference endpoint URL.
       operationId: GetAgent
-      parameters:
-      - description: Show secret values (requires workspace admin role)
-        in: query
-        name: show_secrets
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -3394,6 +5049,333 @@ paths:
       summary: List all agent revisions
       tags:
       - agents
+  /applications:
+    get:
+      description: Returns applications deployed in the workspace. Each application
+        includes its deployment status, runtime configuration, and endpoint URL. Starting
+        with API version 2026-04-28 the response is wrapped in `{data, meta}` and
+        supports cursor pagination via the `cursor` and `limit` query parameters;
+        older versions keep returning a bare array with all applications.
+      operationId: ListApplications
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - $ref: '#/components/parameters/ListingStatus'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationList'
+          description: successful operation
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to list applications
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - applications:list
+      - ApiKeyAuth: []
+      summary: List all applications
+      tags:
+      - applications
+    post:
+      description: Creates a new application deployment. Applications are long-running
+        workloads that default to public access and mk3 generation.
+      operationId: CreateApplication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Application'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+          description: successful operation
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad request - Invalid application configuration
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to create applications
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict - Application with this name already exists
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - applications:create
+      - ApiKeyAuth: []
+      summary: Create application
+      tags:
+      - applications
+  /applications/{applicationName}:
+    delete:
+      description: Permanently deletes an application and all its deployment history.
+        The application endpoint will immediately stop responding. This action cannot
+        be undone.
+      operationId: DeleteApplication
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+          description: successful operation
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to delete this application
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Application does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - applications:delete
+      - ApiKeyAuth: []
+      summary: Delete application
+      tags:
+      - applications
+    get:
+      description: Returns detailed information about an application including its
+        current deployment status, configuration, events history, and endpoint URL.
+      operationId: GetApplication
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+          description: successful operation
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to view this application
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Application does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - applications:get
+      - ApiKeyAuth: []
+      summary: Get application
+      tags:
+      - applications
+    parameters:
+    - description: Unique name identifier of the application
+      in: path
+      name: applicationName
+      required: true
+      schema:
+        type: string
+    put:
+      description: Updates an application's configuration and triggers a new deployment.
+        Changes to runtime settings, environment variables, or scaling parameters
+        will be applied on the next deployment.
+      operationId: UpdateApplication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Application'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+          description: successful operation
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad request - Invalid application configuration
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to update this application
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Application does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - applications:update
+      - ApiKeyAuth: []
+      summary: Update application
+      tags:
+      - applications
+  /applications/{applicationName}/customdomains:
+    post:
+      description: Creates a new custom domain scoped to a specific application. After
+        creation, you must configure DNS records and verify domain ownership before
+        it becomes active.
+      operationId: CreateApplicationCustomDomain
+      parameters:
+      - description: Name of the application
+        in: path
+        name: applicationName
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomDomain'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomDomain'
+          description: successful operation
+      security:
+      - OAuth2:
+        - customdomains:create
+      - ApiKeyAuth: []
+      summary: Create application custom domain
+      tags:
+      - customdomains
+      x-stainless-ignore: true
+  /applications/{applicationName}/revisions:
+    get:
+      operationId: ListApplicationRevisions
+      parameters:
+      - description: Name of the application
+        in: path
+        name: applicationName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/AppRevision'
+                type: array
+          description: successful operation
+      security:
+      - OAuth2:
+        - applications:list
+      - ApiKeyAuth: []
+      summary: List all application revisions
+      tags:
+      - applications
+  /changelog:
+    get:
+      description: Returns the latest public changelog entries for the controlplane
+        UI. The origin response is intentionally not cached in memory; CloudFront
+        caches this endpoint according to the Cache-Control header.
+      operationId: GetChangelog
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangelogResponse'
+          description: Latest changelog entries
+      security: []
+      summary: Get latest changelog entries
+      tags:
+      - changelog
+      x-stainless-ignore: true
   /configuration:
     get:
       description: Returns global platform configuration including available regions,
@@ -3541,6 +5523,122 @@ paths:
       tags:
       - customdomains
       x-stainless-ignore: true
+  /customdomains/{domainName}/share:
+    get:
+      description: Returns the list of workspaces (and/or the account) that a custom
+        domain is currently shared with.
+      operationId: ListCustomDomainShares
+      parameters:
+      - description: Name of the custom domain
+        in: path
+        name: domainName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/CustomDomainShareTarget'
+                type: array
+          description: successful operation
+        "404":
+          description: custom domain not found
+      security:
+      - OAuth2:
+        - customdomains:get
+      - ApiKeyAuth: []
+      summary: List custom domain shares
+      tags:
+      - customdomains
+      x-stainless-ignore: true
+    post:
+      description: Shares a verified custom domain with another workspace of the same
+        account by copying the domain record; the ACM certificate and CloudFront tenant
+        stay with the owner and are reused (not re-provisioned). Use targetWorkspace
+        "account" to make the domain usable by every workspace of the account. Cross-account
+        sharing is not supported.
+      operationId: ShareCustomDomain
+      parameters:
+      - description: Name of the custom domain
+        in: path
+        name: domainName
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              properties:
+                targetWorkspace:
+                  description: Name of the workspace to share the domain with, or
+                    "account" to share with every workspace of the account.
+                  type: string
+              required:
+              - targetWorkspace
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomDomain'
+          description: successful operation
+        "400":
+          description: invalid request
+        "404":
+          description: custom domain not found
+        "409":
+          description: custom domain conflict in target workspace
+      security:
+      - OAuth2:
+        - customdomains:update
+      - ApiKeyAuth: []
+      summary: Share a custom domain
+      tags:
+      - customdomains
+      x-stainless-ignore: true
+  /customdomains/{domainName}/share/{targetWorkspace}:
+    delete:
+      description: Revokes sharing of a custom domain with a target workspace (or
+        the account when targetWorkspace is "account"). Removes the shared copy /
+        clears the account-global marker; the owner's domain is not affected.
+      operationId: UnshareCustomDomain
+      parameters:
+      - description: Name of the custom domain
+        in: path
+        name: domainName
+        required: true
+        schema:
+          type: string
+      - description: Name of the target workspace, or "account" for an account-wide
+          share.
+        in: path
+        name: targetWorkspace
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomDomain'
+          description: successful operation
+        "404":
+          description: custom domain or share not found
+      security:
+      - OAuth2:
+        - customdomains:update
+      - ApiKeyAuth: []
+      summary: Unshare a custom domain
+      tags:
+      - customdomains
+      x-stainless-ignore: true
   /customdomains/{domainName}/verify:
     post:
       operationId: VerifyCustomDomain
@@ -3569,16 +5667,31 @@ paths:
   /drives:
     get:
       description: Returns all drives in the workspace. Drives provide persistent
-        storage that can be attached to agents, functions, and sandboxes.
+        storage that can be attached to agents, functions, and sandboxes. Starting
+        with API version 2026-04-28, the response wraps items in `{data, meta}` and
+        supports cursor pagination via the `cursor` and `limit` query parameters;
+        older versions keep returning a bare array with all drives.
       operationId: ListDrives
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - description: Filter drives by external ID. When set, only drives matching
+          this caller-owned identifier are returned.
+        in: query
+        name: externalId
+        required: false
+        schema:
+          type: string
+      - $ref: '#/components/parameters/ListingStatus'
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/Drive'
-                type: array
+                $ref: '#/components/schemas/DriveList'
           description: successful operation
         "401":
           description: Unauthorized
@@ -3606,6 +5719,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Drive'
           description: successful operation
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Request - Invalid drive, such as a missing spec or a region
+            that does not hold drives
         "401":
           description: Unauthorized
       security:
@@ -3617,8 +5737,9 @@ paths:
       - drives
   /drives/{driveName}:
     delete:
-      description: Deletes a drive immediately. The drive record is removed from the
-        database synchronously.
+      description: Starts the deletion of a drive. The drive is marked DELETING and
+        its storage is wiped asynchronously; the drive disappears from listings once
+        the cleanup completes.
       operationId: DeleteDrive
       parameters:
       - in: path
@@ -3633,10 +5754,13 @@ paths:
               schema:
                 properties:
                   message:
-                    example: Drive deleted successfully
+                    example: Drive deletion started
                     type: string
                   name:
                     example: my-drive
+                    type: string
+                  status:
+                    example: DELETING
                     type: string
                 type: object
           description: successful operation
@@ -3753,6 +5877,87 @@ paths:
       summary: Create drive access token
       tags:
       - drives
+  /drives/{driveName}/folders:
+    delete:
+      description: Deletes a folder and all its contents directly in drive storage.
+        This is synchronous and non-atomic. If it times out or fails, some contents
+        may have been deleted; retry the same path to finish cleanup. An absent folder
+        succeeds. The drive root and internal metadata cannot be deleted.
+      operationId: DeleteDriveFolder
+      parameters:
+      - in: path
+        name: driveName
+        required: true
+        schema:
+          type: string
+      - description: Relative folder path ending in a slash, for example documents/reports/.
+        in: query
+        name: path
+        required: true
+        schema:
+          maxLength: 1024
+          type: string
+      responses:
+        "204":
+          description: Folder and its contents deleted, or folder already absent
+        "400":
+          description: Invalid folder path
+        "401":
+          description: Unauthorized
+        "403":
+          description: Insufficient permissions, protected path, or drives feature
+            disabled
+        "404":
+          description: Drive not found
+        "409":
+          description: Drive unavailable or requested path is not a folder
+        "502":
+          description: Storage unavailable or deletion incomplete; retry to finish
+            cleanup
+        "504":
+          description: Deletion timed out and may be partially complete; retry to
+            finish cleanup
+      security:
+      - OAuth2:
+        - drives:delete
+      - ApiKeyAuth: []
+      summary: Delete a folder and its contents
+      tags:
+      - drives
+  /drives/by-external-id/{externalId}:
+    get:
+      description: Returns a drive matching the given external ID. If no drive is
+        found, returns 404.
+      operationId: GetDriveByExternalId
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Drive'
+          description: successful operation
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden - Insufficient permissions to view drives
+        "404":
+          description: Drive not found
+        "500":
+          description: Internal server error
+      security:
+      - OAuth2:
+        - drives:get
+      - ApiKeyAuth: []
+      summary: Get drive by external ID
+      tags:
+      - drives
+    parameters:
+    - description: Caller-owned external identifier for the drive
+      in: path
+      name: externalId
+      required: true
+      schema:
+        type: string
   /drives/jwks.json:
     get:
       description: Returns the JSON Web Key Set containing the Ed25519 public key
@@ -3792,6 +5997,27 @@ paths:
         - egressgateways:list
       - ApiKeyAuth: []
       summary: List all egress gateways across all VPCs in the workspace
+      tags:
+      - vpcs
+  /egressgateways/usage:
+    get:
+      description: Returns the inverse map (gateway → sandbox names) for the workspace.
+        Used by the egress-IPs UI to render attachment counts without fetching the
+        sandboxes listing full client-side.
+      operationId: GetEgressGatewayUsage
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EgressGatewayUsage'
+          description: successful operation
+      security:
+      - OAuth2:
+        - egressgateways:list
+        - sandboxes:list
+      - ApiKeyAuth: []
+      summary: Egress gateway sandbox attachments
       tags:
       - vpcs
   /egressips:
@@ -3941,18 +6167,26 @@ paths:
       x-stainless-ignore: true
   /functions:
     get:
-      description: Returns all MCP server functions deployed in the workspace. Each
-        function includes its deployment status, transport protocol (websocket or
-        http-stream), and endpoint URL.
+      description: Returns MCP server functions deployed in the workspace. Each function
+        includes its deployment status, transport protocol (websocket or http-stream),
+        and endpoint URL. Starting with API version 2026-04-28 the response is wrapped
+        in `{data, meta}` and supports cursor pagination via the `cursor` and `limit`
+        query parameters; older versions keep returning a bare array with all functions.
       operationId: ListFunctions
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - $ref: '#/components/parameters/ExternalIdFilter'
+      - $ref: '#/components/parameters/ListingStatus'
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/Function'
-                type: array
+                $ref: '#/components/schemas/FunctionList'
           description: successful operation
         "401":
           content:
@@ -4083,13 +6317,6 @@ paths:
         its deployment status, available tools, transport configuration, and endpoint
         URL.
       operationId: GetFunction
-      parameters:
-      - description: Show secret values (requires workspace admin role)
-        in: query
-        name: show_secrets
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -4221,8 +6448,26 @@ paths:
     delete:
       description: Cleans up unused container images in the workspace registry. Only
         removes images that are not currently referenced by any active agent, function,
-        sandbox, or job deployment.
+        sandbox, or job deployment. One call runs for a limited time; when hasMore
+        is true, only part of the unused images were deleted and the call should be
+        repeated. Images are never removed automatically, only by this call or an
+        explicit delete, so an image does not need a running sandbox to be kept.
       operationId: CleanupImages
+      parameters:
+      - description: Only report the image tags a cleanup would delete, without deleting
+          anything.
+        in: query
+        name: dryRun
+        schema:
+          default: false
+          type: boolean
+      - description: Never delete the most recently created tag of each image, so
+          no image is removed completely.
+        in: query
+        name: keepLatest
+        schema:
+          default: false
+          type: boolean
       responses:
         "200":
           content:
@@ -4230,11 +6475,43 @@ paths:
               schema:
                 properties:
                   deleted:
-                    description: Number of images deleted
+                    description: Number of image tags deleted (with dryRun, to delete)
                     type: integer
+                  hasMore:
+                    description: True when the cleanup stopped on its time limit before
+                      every unused image was deleted. Call it again to continue.
+                    type: boolean
+                  images:
+                    description: Images the cleanup deleted tags from (with dryRun,
+                      would delete tags from)
+                    items:
+                      properties:
+                        fullyRemoved:
+                          description: True when no tag is left, so the image is removed
+                            completely
+                          type: boolean
+                        keptTags:
+                          description: Number of tags the image keeps
+                          type: integer
+                        name:
+                          description: Image name
+                          type: string
+                        resourceType:
+                          description: Image resource type
+                          type: string
+                        tags:
+                          description: Tags deleted (with dryRun, to delete)
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                    type: array
                   message:
                     description: Result message
                     type: string
+                  remaining:
+                    description: Number of unused images left for a next call
+                    type: integer
                 type: object
           description: successful operation
       security:
@@ -4245,18 +6522,45 @@ paths:
       tags:
       - images
     get:
-      description: Returns all container images stored in the workspace registry,
-        grouped by repository with their available tags. Images are created during
-        deployments of agents, functions, sandboxes, and jobs.
+      description: Returns paginated image summaries starting with API version 2026-09-22.
+        Older versions return a bare array including all tags.
       operationId: ListImages
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          default: 50
+          maximum: 100
+          type: integer
+      - in: query
+        name: sort
+        schema:
+          type: string
+      - description: Case-sensitive name prefix. Selects name order.
+        in: query
+        name: q
+        schema:
+          type: string
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/Image'
-                type: array
+                properties:
+                  data:
+                    items:
+                      $ref: '#/components/schemas/ImageSummary'
+                    type: array
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+                required:
+                - data
+                - meta
+                type: object
           description: successful operation
       security:
       - OAuth2:
@@ -4266,31 +6570,62 @@ paths:
       tags:
       - images
     post:
-      description: Builds a container image without creating a deployment. Returns
-        a presigned URL for uploading source code. After upload, the image will be
-        built and stored in the registry, but no agent, function, sandbox, or job
-        will be created or updated.
+      description: Builds or imports a container image without creating a deployment.
+        Provide a registry image reference to download and convert an existing image,
+        or omit image to receive a presigned URL for uploading source code. Registry
+        imports can specify memoryMb and volumeMb for the import worker. These settings
+        do not change the resources of workloads using the image.
       operationId: CreateImage
       requestBody:
         content:
           application/json:
             schema:
               properties:
+                dockerConfig:
+                  description: Docker configuration JSON containing credentials for
+                    the source registry.
+                  type: string
                 generation:
                   description: Runtime generation (e.g., mk3). Defaults to mk3 if
                     not specified.
                   type: string
                 image:
                   description: A pre-built Docker image reference (e.g., docker.io/myorg/myimage:latest).
-                    When provided, the build step is skipped and the image is used
-                    directly as the source for the resource runtime.
+                    References with a registry hostname start an asynchronous import
+                    that downloads and converts the image for the resource runtime.
                   type: string
+                memoryMb:
+                  description: Memory for the registry import worker in MiB. Only
+                    supported when image is a registry reference. When omitted, the
+                    platform default is used.
+                  example: 16384
+                  maximum: 32768
+                  minimum: 1
+                  type: integer
                 name:
                   description: Name of the image to build
                   type: string
                 resourceType:
                   description: Resource type (agent, function, sandbox, job)
                   type: string
+                tag:
+                  description: Tag for the imported image. Only supported when image
+                    is a registry reference. When omitted, a tag is derived from the
+                    build inputs. Tags are immutable, so a tag that already exists
+                    is rejected. latest, pending and failed are reserved.
+                  example: v1.2.0
+                  maxLength: 32
+                  pattern: ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$
+                  type: string
+                volumeMb:
+                  description: Temporary scratch disk for the registry import worker
+                    in MiB. Only supported when image is a registry reference. When
+                    omitted, the platform default is used. Set to 0 to use memory-backed
+                    scratch. Positive values are not supported for HIPAA workspaces.
+                  example: 32768
+                  maximum: 131072
+                  minimum: 0
+                  type: integer
               required:
               - resourceType
               - name
@@ -4324,6 +6659,8 @@ paths:
                 type: string
         "400":
           description: invalid request
+        "409":
+          description: the requested tag already exists
       security:
       - OAuth2:
         - images:create
@@ -4355,15 +6692,21 @@ paths:
       tags:
       - images
     get:
-      description: Returns detailed information about a container image including
-        all available tags, creation dates, and size information.
+      description: Returns a bounded image summary starting with API version 2026-09-22.
+        Older versions return the image with all tags.
       operationId: GetImage
+      parameters:
+      - description: Owner workspace for an account-shared image.
+        in: query
+        name: sourceWorkspace
+        schema:
+          type: string
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Image'
+                $ref: '#/components/schemas/ImageSummary'
           description: successful operation
       security:
       - OAuth2:
@@ -4385,6 +6728,245 @@ paths:
       required: true
       schema:
         type: string
+  /images/{resourceType}/{imageName}/build:
+    delete:
+      description: Ends every build of this image that is queued or running on the
+        build queue, whether it waits for capacity or runs in its build environment.
+        Each cancelled build is filed as failed with the message "The build was cancelled.",
+        releases its build quota and its tag reservation, and a build that was waiting
+        on it fails the same way; a running build's environment is removed within
+        seconds of the answer. Answers 404 when nothing is building, or when the workspace's
+        builds do not use the build queue.
+      operationId: CancelImageBuild
+      responses:
+        "204":
+          description: the builds in progress were cancelled
+        "404":
+          description: no build of this image is queued or running
+      security:
+      - OAuth2:
+        - images:delete
+      - ApiKeyAuth: []
+      summary: Cancel container image builds in progress
+      tags:
+      - images
+      x-blaxel-audit: image_build.cancelled
+    parameters:
+    - description: Resource type (agents, functions, sandboxes, jobs)
+      in: path
+      name: resourceType
+      required: true
+      schema:
+        type: string
+    - description: Name of the container image repository
+      in: path
+      name: imageName
+      required: true
+      schema:
+        type: string
+  /images/{resourceType}/{imageName}/share:
+    get:
+      description: Returns the list of workspaces that a container image is currently
+        shared with.
+      operationId: ListImageShares
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ImageShareTarget'
+                type: array
+          description: successful operation
+        "404":
+          description: image not found
+      security:
+      - OAuth2:
+        - images:get
+      - ApiKeyAuth: []
+      summary: List image shares
+      tags:
+      - images
+    parameters:
+    - description: Resource type (agents, functions, sandboxes, jobs)
+      in: path
+      name: resourceType
+      required: true
+      schema:
+        type: string
+    - description: Name of the container image repository
+      in: path
+      name: imageName
+      required: true
+      schema:
+        type: string
+    post:
+      description: Shares a container image with another workspace by copying the
+        metadata record. The underlying storage (S3) data is not duplicated. For same-account
+        targets the share is applied immediately. For cross-account targets, a pending
+        image share is created and must be explicitly accepted by an admin of the
+        target workspace; the correct target account ID must be supplied as an anti-spam
+        measure.
+      operationId: ShareImage
+      requestBody:
+        content:
+          application/json:
+            schema:
+              properties:
+                targetAccountId:
+                  description: Account ID of the target workspace. Required when the
+                    target workspace belongs to a different account than the source
+                    workspace (anti-spam).
+                  type: string
+                targetWorkspace:
+                  description: Name of the workspace to share the image with
+                  type: string
+              required:
+              - targetWorkspace
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Image'
+          description: successful operation (same-account share, applied immediately)
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingImageShare'
+          description: pending approval from target workspace admin
+        "400":
+          description: invalid request
+        "404":
+          description: image not found
+        "409":
+          description: image conflict in target workspace
+      security:
+      - OAuth2:
+        - images:share
+      - ApiKeyAuth: []
+      summary: Share a container image
+      tags:
+      - images
+  /images/{resourceType}/{imageName}/share/{targetWorkspace}:
+    delete:
+      description: Revokes sharing of a container image with a target workspace. Removes
+        the metadata copy from the target workspace. The source image is not affected.
+      operationId: UnshareImage
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Image'
+          description: successful operation
+        "404":
+          description: image or share not found
+      security:
+      - OAuth2:
+        - images:share
+      - ApiKeyAuth: []
+      summary: Unshare a container image
+      tags:
+      - images
+    parameters:
+    - description: Resource type (agents, functions, sandboxes, jobs)
+      in: path
+      name: resourceType
+      required: true
+      schema:
+        type: string
+    - description: Name of the container image repository
+      in: path
+      name: imageName
+      required: true
+      schema:
+        type: string
+    - description: Name of the target workspace to revoke sharing from
+      in: path
+      name: targetWorkspace
+      required: true
+      schema:
+        type: string
+  /images/{resourceType}/{imageName}/tags:
+    get:
+      description: Returns a bounded page of image tags. Search by prefix or exact
+        name. Tags are ordered by name only. Send Blaxel-Version 2026-09-22 with image
+        catalog requests.
+      operationId: ListImageTags
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          default: 50
+          maximum: 100
+          type: integer
+      - description: Order by tag name. Creation-time sorting is not supported.
+        in: query
+        name: sort
+        schema:
+          default: name:asc
+          enum:
+          - name:asc
+          - name:desc
+          type: string
+      - description: Case-sensitive name prefix. Selects name order.
+        in: query
+        name: q
+        schema:
+          type: string
+      - description: Exact tag name, mutually exclusive with q.
+        in: query
+        name: name
+        schema:
+          type: string
+      - description: Owner workspace for an account-shared image.
+        in: query
+        name: sourceWorkspace
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                properties:
+                  data:
+                    items:
+                      $ref: '#/components/schemas/ImageTag'
+                    type: array
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+                required:
+                - data
+                - meta
+                type: object
+          description: A page of tags
+      security:
+      - OAuth2:
+        - images:get
+      - ApiKeyAuth: []
+      summary: List image tags
+      tags:
+      - images
+    parameters:
+    - in: path
+      name: resourceType
+      required: true
+      schema:
+        type: string
+    - in: path
+      name: imageName
+      required: true
+      schema:
+        type: string
   /images/{resourceType}/{imageName}/tags/{tagName}:
     delete:
       description: Deletes a specific tag from a container image. The underlying image
@@ -4398,6 +6980,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Image'
           description: successful operation
+        "204":
+          description: Tag deleted (API version 2026-09-22 and later).
         "400":
           description: tag is in use
         "404":
@@ -4460,6 +7044,8 @@ paths:
         Each connection stores credentials and settings for an external service (LLM
         provider, API, database).
       operationId: ListIntegrationConnections
+      parameters:
+      - $ref: '#/components/parameters/ExternalIdFilter'
       responses:
         "200":
           content:
@@ -4777,18 +7363,26 @@ paths:
       x-stainless-ignore: true
   /jobs:
     get:
-      description: Returns all batch job definitions in the workspace. Each job can
-        be triggered to run multiple parallel tasks with configurable concurrency
-        and retry settings.
+      description: Returns batch job definitions in the workspace. Each job can be
+        triggered to run multiple parallel tasks with configurable concurrency and
+        retry settings. Starting with API version 2026-04-28 the response is wrapped
+        in `{data, meta}` and supports cursor pagination via the `cursor` and `limit`
+        query parameters; older versions keep returning a bare array with all jobs.
       operationId: ListJobs
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - $ref: '#/components/parameters/ExternalIdFilter'
+      - $ref: '#/components/parameters/ListingStatus'
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/Job'
-                type: array
+                $ref: '#/components/schemas/JobList'
           description: successful operation
       security:
       - OAuth2:
@@ -4845,13 +7439,6 @@ paths:
       description: Returns detailed information about a batch job including its runtime
         configuration, execution history, and deployment status.
       operationId: GetJob
-      parameters:
-      - description: Show secret values (requires workspace admin role)
-        in: query
-        name: show_secrets
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -4899,8 +7486,10 @@ paths:
       - jobs
   /jobs/{jobId}/executions:
     get:
-      description: Returns paginated list of executions for a batch job, sorted by
-        creation time. Each execution contains status, task counts, and timing information.
+      description: Returns executions for a batch job. Starting with API version 2026-04-28
+        the response is wrapped in `{data, meta}` and supports cursor pagination via
+        the `cursor` and `limit` query parameters; older versions keep the legacy
+        offset/limit contract and return a bare array.
       operationId: ListJobExecutions
       parameters:
       - description: Name of the job
@@ -4918,7 +7507,7 @@ paths:
           maximum: 100
           minimum: 1
           type: integer
-      - description: Page offset
+      - description: Page offset (legacy, ignored when Blaxel-Version >= 2026-04-28)
         in: query
         name: offset
         required: false
@@ -4926,14 +7515,15 @@ paths:
           default: 0
           minimum: 0
           type: integer
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/JobExecution'
-                type: array
+                $ref: '#/components/schemas/JobExecutionList'
           description: successful operation
         "400":
           description: bad request
@@ -5059,6 +7649,50 @@ paths:
       summary: Get job execution
       tags:
       - jobs
+  /jobs/{jobId}/executions/{executionId}/tasks:
+    get:
+      description: Returns one cursor-paginated page of an execution's tasks. Tasks
+        are derived from event history each request; only the in-memory slicing is
+        paginated, the events scan still fetches the whole event log behind the scenes.
+        Available starting with API version 2026-04-28.
+      operationId: ListJobExecutionTasks
+      parameters:
+      - description: Name of the job
+        in: path
+        name: jobId
+        required: true
+        schema:
+          type: string
+      - description: Execution id
+        in: path
+        name: executionId
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobExecutionTaskList'
+          description: successful operation
+        "400":
+          description: bad request
+        "404":
+          description: job or execution not found
+        "500":
+          description: internal server error
+      security:
+      - OAuth2:
+        - jobs:get
+      - ApiKeyAuth: []
+      summary: List execution tasks
+      tags:
+      - jobs
   /jobs/{jobId}/revisions:
     get:
       description: Returns revisions for a job by name.
@@ -5134,18 +7768,27 @@ paths:
       x-stainless-ignore: true
   /models:
     get:
-      description: Returns all model gateway endpoints configured in the workspace.
-        Each model represents a proxy to an external LLM provider (OpenAI, Anthropic,
-        etc.) with unified access control.
+      description: Returns model gateway endpoints configured in the workspace. Each
+        model represents a proxy to an external LLM provider (OpenAI, Anthropic, etc.)
+        with unified access control. Starting with API version 2026-04-28 the response
+        is wrapped in `{data, meta}` and supports cursor pagination via the `cursor`
+        and `limit` query parameters; older versions keep returning a bare array with
+        all models.
       operationId: ListModels
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - $ref: '#/components/parameters/ExternalIdFilter'
+      - $ref: '#/components/parameters/ListingStatus'
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/Model'
-                type: array
+                $ref: '#/components/schemas/ModelList'
           description: successful operation
         "401":
           content:
@@ -5401,20 +8044,127 @@ paths:
       summary: List model revisions
       tags:
       - models
-  /policies:
+  /pending-image-shares:
     get:
-      description: Returns all governance policies in the workspace. Policies control
-        deployment locations, hardware flavors, and token limits for agents, functions,
-        and models.
-      operationId: ListPolicies
+      description: Lists pending cross-account image shares targeting the caller's
+        workspace (incoming) or originating from it (outgoing). Expired shares are
+        cleaned up opportunistically.
+      operationId: ListPendingImageShares
+      parameters:
+      - description: 'Direction of pending shares: "incoming" (default) or "outgoing"'
+        in: query
+        name: direction
+        required: false
+        schema:
+          enum:
+          - incoming
+          - outgoing
+          type: string
       responses:
         "200":
           content:
             application/json:
               schema:
                 items:
-                  $ref: '#/components/schemas/Policy'
+                  $ref: '#/components/schemas/PendingImageShareRender'
                 type: array
+          description: successful operation
+      security:
+      - OAuth2:
+        - images:share
+      - ApiKeyAuth: []
+      summary: List pending image shares
+      tags:
+      - images
+  /pending-image-shares/{pendingShareId}/accept:
+    parameters:
+    - description: ID of the pending image share
+      in: path
+      name: pendingShareId
+      required: true
+      schema:
+        type: string
+    post:
+      description: Accepts a pending cross-account image share and copies the image
+        metadata to the target workspace. Caller must be an admin of the target workspace.
+      operationId: AcceptImageShare
+      parameters:
+      - description: When true, overwrite conflicting tags in the target workspace
+          instead of returning 409.
+        in: query
+        name: force
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Image'
+          description: successful operation
+        "403":
+          description: forbidden
+        "404":
+          description: pending image share not found
+        "409":
+          description: image conflict in target workspace
+        "410":
+          description: pending image share expired
+      security:
+      - OAuth2:
+        - images:share
+      - ApiKeyAuth: []
+      summary: Accept a pending image share
+      tags:
+      - images
+  /pending-image-shares/{pendingShareId}/decline:
+    parameters:
+    - description: ID of the pending image share
+      in: path
+      name: pendingShareId
+      required: true
+      schema:
+        type: string
+    post:
+      description: Declines a pending cross-account image share. Caller must be an
+        admin of the target workspace.
+      operationId: DeclineImageShare
+      responses:
+        "204":
+          description: successfully declined
+        "403":
+          description: forbidden
+        "404":
+          description: pending image share not found
+      security:
+      - OAuth2:
+        - images:share
+      - ApiKeyAuth: []
+      summary: Decline a pending image share
+      tags:
+      - images
+  /policies:
+    get:
+      description: Returns governance policies in the workspace. Policies control
+        deployment locations, hardware flavors, and token limits for agents, functions,
+        and models. Starting with API version 2026-04-28 the response is wrapped in
+        `{data, meta}` and supports cursor pagination via the `cursor` and `limit`
+        query parameters; older versions keep returning a bare array with all policies.
+      operationId: ListPolicies
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - $ref: '#/components/parameters/ExternalIdFilter'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyList'
           description: successful operation
       security:
       - OAuth2:
@@ -5517,6 +8267,38 @@ paths:
       summary: Update governance policy
       tags:
       - policies
+  /policies/{policyName}/usages:
+    get:
+      description: Returns the names of every resource (agent, function, model, sandbox,
+        job) currently referencing the given policy. Replaces the client-side fan-out
+        the policies UI used to do over the listings.
+      operationId: GetPolicyUsages
+      parameters:
+      - description: Unique name identifier of the policy
+        in: path
+        name: policyName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyUsages'
+          description: successful operation
+      security:
+      - OAuth2:
+        - policies:get
+        - agents:list
+        - functions:list
+        - models:list
+        - sandboxes:list
+        - jobs:list
+      - ApiKeyAuth: []
+      summary: List resources using a policy
+      tags:
+      - policies
   /publicIps:
     get:
       description: Returns a list of all public ips used in Blaxel..
@@ -5566,17 +8348,49 @@ paths:
       - sandboxhub
   /sandboxes:
     get:
-      description: Returns all sandboxes in the workspace. Each sandbox includes its
-        configuration, status, and endpoint URL.
+      description: Returns sandboxes in the workspace. Each sandbox includes its configuration,
+        status, and endpoint URL. Terminated sandboxes are hidden by default; pass
+        `showTerminated=true` to include them. Starting with API version 2026-04-28
+        the response is wrapped in `{data, meta}` and supports cursor pagination via
+        the `cursor` and `limit` query parameters; older versions keep returning a
+        bare array of all sandboxes.
       operationId: ListSandboxes
+      parameters:
+      - description: If true, include terminated sandboxes in the response. Defaults
+          to false.
+        in: query
+        name: showTerminated
+        required: false
+        schema:
+          default: false
+          type: boolean
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - description: Comma-separated list of statuses to filter on (e.g. `DEPLOYED,FAILED`).
+          When set it takes precedence over `showTerminated`. Unknown values are rejected
+          with a 400. Bound into the cursor fingerprint.
+        example: DEPLOYED,FAILED
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      - description: Filter sandboxes by external ID. When set, only sandboxes matching
+          this caller-owned identifier are returned.
+        in: query
+        name: externalId
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/Sandbox'
-                type: array
+                $ref: '#/components/schemas/SandboxList'
           description: successful operation
         "401":
           content:
@@ -5609,8 +8423,10 @@ paths:
         state including running processes and filesystem.
       operationId: CreateSandbox
       parameters:
-      - description: If true, return existing sandbox instead of 409 error when sandbox
-          exists and is not in FAILED/TERMINATED/TERMINATING state
+      - description: If true, return the existing sandbox instead of a 409 when one
+          with this name is alive. A name held by a FAILED or TERMINATED sandbox is
+          reused, and a deletion or a concurrent creation still in flight is waited
+          for (with backoff) so the response is the sandbox, not a conflict to retry.
         in: query
         name: createIfNotExist
         required: false
@@ -5719,13 +8535,6 @@ paths:
       description: Returns detailed information about a sandbox including its configuration,
         attached volumes, lifecycle policies, and API endpoint URL.
       operationId: GetSandbox
-      parameters:
-      - description: Show secret values (requires workspace admin role)
-        in: query
-        name: show_secrets
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -5826,6 +8635,126 @@ paths:
       summary: Update sandbox
       tags:
       - compute
+  /sandboxes/{sandboxName}/archive:
+    post:
+      description: Archives a sandbox. The changes its filesystem accumulated over
+        its image are exported to the archive store, then the sandbox is shut down
+        while its definition is kept, so it can be recreated later with the same disk.
+        Memory and running processes are not preserved, processes are started again
+        from their configuration when the sandbox is unarchived.
+      operationId: ArchiveSandbox
+      parameters:
+      - description: Name of the sandbox to archive
+        in: path
+        name: sandboxName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sandbox'
+          description: Sandbox archived successfully
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to archive this sandbox
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Sandbox does not exist
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict - The sandbox is already archived or is not running
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:update
+      - ApiKeyAuth: []
+      summary: Archive sandbox
+      tags:
+      - compute
+  /sandboxes/{sandboxName}/fork:
+    post:
+      description: Forks a sandbox into a new sandbox or application. When forking
+        to a sandbox, the target must not already exist (409 if it does). When forking
+        to an application, a new revision is added if the app already exists, or a
+        new application is created. With no snapshotId, a fork to a sandbox copies
+        the source sandbox's live state directly and no snapshot is persisted, while
+        a fork to an application takes a snapshot its revision then references. This
+        is a WIP endpoint — the full implementation depends on the execution plane.
+      operationId: ForkSandbox
+      parameters:
+      - description: Name of the sandbox to fork
+        in: path
+        name: sandboxName
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxForkRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxForkResponse'
+          description: Fork created successfully
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxError'
+          description: Bad request - Invalid fork parameters
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxError'
+          description: Not found - Source sandbox does not exist
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxError'
+          description: Conflict - Target sandbox already exists (only for type sandbox)
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxError'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:create
+      - ApiKeyAuth: []
+      summary: Fork sandbox
+      tags:
+      - compute
   /sandboxes/{sandboxName}/previews:
     get:
       description: Returns a list of Sandbox Previews in the workspace.
@@ -5843,7 +8772,7 @@ paths:
       - OAuth2:
         - sandboxes:get
       - ApiKeyAuth: []
-      summary: List Sandboxes
+      summary: List Sandbox Previews
       tags:
       - compute
     parameters:
@@ -5856,6 +8785,14 @@ paths:
     post:
       description: Create a preview
       operationId: CreateSandboxPreview
+      parameters:
+      - description: Force creation by replacing conflicting previews that use the
+          same custom domain prefix URL
+        in: query
+        name: force
+        required: false
+        schema:
+          type: boolean
       requestBody:
         content:
           application/json:
@@ -6057,6 +8994,750 @@ paths:
       summary: Delete token for Sandbox Preview
       tags:
       - compute
+  /sandboxes/{sandboxName}/schedule-executions:
+    get:
+      description: Returns the execution history of a Sandbox's schedules (across
+        all schedules of the sandbox), newest first. Cursor-paginated via the `cursor`
+        and `limit` query parameters. Each item records the HTTP status of submitting
+        the scheduled command and the process name for log lookup.
+      operationId: ListSandboxScheduleExecutions
+      parameters:
+      - description: Number of items per page
+        in: query
+        name: limit
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - $ref: '#/components/parameters/PaginationCursor'
+      - description: Sort by creation time. Defaults to newest first.
+        in: query
+        name: sort
+        required: false
+        schema:
+          enum:
+          - createdAt:desc
+          - createdAt:asc
+          type: string
+      - $ref: '#/components/parameters/PaginationQuery'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleExecutionList'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:get
+      - ApiKeyAuth: []
+      summary: List Sandbox Schedule Executions
+      tags:
+      - compute
+    parameters:
+    - description: Name of the Sandbox
+      in: path
+      name: sandboxName
+      required: true
+      schema:
+        type: string
+  /sandboxes/{sandboxName}/schedules:
+    get:
+      description: Returns the schedules configured on a Sandbox. Starting with API
+        version 2026-04-28 the response is wrapped in `{data, meta}` and supports
+        cursor pagination via the `cursor` and `limit` query parameters; older versions
+        return a bare array.
+      operationId: ListSandboxSchedules
+      parameters:
+      - description: Number of items per page
+        in: query
+        name: limit
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - $ref: '#/components/parameters/PaginationCursor'
+      - description: Sort by creation time. Defaults to newest first.
+        in: query
+        name: sort
+        required: false
+        schema:
+          enum:
+          - createdAt:desc
+          - createdAt:asc
+          type: string
+      - $ref: '#/components/parameters/PaginationQuery'
+      - description: Filter schedules by timing type. Only cron and at are stored
+          (sleep resolves to at on creation); any other value is ignored.
+        in: query
+        name: type
+        required: false
+        schema:
+          enum:
+          - cron
+          - at
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleEntryList'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:get
+      - ApiKeyAuth: []
+      summary: List Sandbox Schedules
+      tags:
+      - compute
+    parameters:
+    - description: Name of the Sandbox
+      in: path
+      name: sandboxName
+      required: true
+      schema:
+        type: string
+    post:
+      description: Adds a schedule to a Sandbox.
+      operationId: CreateSandboxSchedule
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxScheduleEntry'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleEntry'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:create
+      - ApiKeyAuth: []
+      summary: Create Sandbox Schedule
+      tags:
+      - compute
+  /sandboxes/{sandboxName}/schedules/{scheduleId}:
+    delete:
+      description: Deletes a Sandbox Schedule by id.
+      operationId: DeleteSandboxSchedule
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleEntry'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:delete
+      - ApiKeyAuth: []
+      summary: Delete Sandbox Schedule
+      tags:
+      - compute
+    get:
+      description: Returns a Sandbox Schedule by id.
+      operationId: GetSandboxSchedule
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleEntry'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:get
+      - ApiKeyAuth: []
+      summary: Get Sandbox Schedule
+      tags:
+      - compute
+    parameters:
+    - description: Name of the Sandbox
+      in: path
+      name: sandboxName
+      required: true
+      schema:
+        type: string
+    - description: Id of the Schedule
+      in: path
+      name: scheduleId
+      required: true
+      schema:
+        type: string
+    put:
+      description: Updates a Sandbox Schedule by id.
+      operationId: UpdateSandboxSchedule
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxScheduleEntry'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleEntry'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:update
+      - ApiKeyAuth: []
+      summary: Update Sandbox Schedule
+      tags:
+      - compute
+  /sandboxes/{sandboxName}/snapshots:
+    get:
+      description: Returns a list of snapshots for the specified sandbox.
+      operationId: ListSandboxSnapshots
+      parameters:
+      - description: Name of the sandbox
+        in: path
+        name: sandboxName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxSnapshots'
+          description: successful operation
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Sandbox does not exist
+      security:
+      - OAuth2:
+        - sandboxes:list
+      - ApiKeyAuth: []
+      summary: List sandbox snapshots
+      tags:
+      - compute
+    post:
+      description: Creates a point-in-time snapshot of a sandbox. Snapshots capture
+        the sandbox state and can be used for forking into new sandboxes or applications.
+        This is a WIP endpoint — the full implementation depends on the execution
+        plane.
+      operationId: CreateSandboxSnapshot
+      parameters:
+      - description: Name of the sandbox to snapshot
+        in: path
+        name: sandboxName
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxSnapshotRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxSnapshot'
+          description: Snapshot created successfully
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Sandbox does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:update
+      - ApiKeyAuth: []
+      summary: Create sandbox snapshot
+      tags:
+      - compute
+  /sandboxes/{sandboxName}/snapshots/{snapshotId}:
+    delete:
+      description: Deletes a snapshot of a sandbox, addressed by its name among that
+        sandbox's snapshots (or by its ID).
+      operationId: DeleteSandboxSnapshot
+      parameters:
+      - description: Name of the sandbox
+        in: path
+        name: sandboxName
+        required: true
+        schema:
+          type: string
+      - description: Name of the snapshot among the sandbox's snapshots. A snapshot
+          ID is also accepted and resolves within the whole workspace, so it reaches
+          a snapshot whose source sandbox is another one or was deleted.
+        in: path
+        name: snapshotId
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Snapshot deleted successfully
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Snapshot does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:delete
+      - ApiKeyAuth: []
+      summary: Delete sandbox snapshot
+      tags:
+      - compute
+  /sandboxes/{sandboxName}/snapshots/{snapshotId}/restore:
+    post:
+      description: Restores a sandbox to one of its own snapshots. The running sandbox
+        is torn down and rebuilt from the snapshot under the same name and URLs, so
+        everything it held since the snapshot was taken is lost unless it was itself
+        snapshotted.
+      operationId: RestoreSandboxSnapshot
+      parameters:
+      - description: Name of the sandbox to restore
+        in: path
+        name: sandboxName
+        required: true
+        schema:
+          type: string
+      - description: Name of the snapshot among the sandbox's snapshots. A snapshot
+          ID is also accepted and resolves within the whole workspace, so it reaches
+          a snapshot whose source sandbox is another one or was deleted.
+        in: path
+        name: snapshotId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxRestoreResponse'
+          description: Sandbox restored successfully
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Sandbox or snapshot does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:update
+      - ApiKeyAuth: []
+      summary: Restore sandbox from snapshot
+      tags:
+      - compute
+  /sandboxes/{sandboxName}/unarchive:
+    post:
+      description: Recreates an archived sandbox from its archive. The recreated sandbox
+        runs the current generation whatever generation it was archived from, restores
+        the archived filesystem before anything starts, and starts the saved processes
+        again with new process identifiers.
+      operationId: UnarchiveSandbox
+      parameters:
+      - description: Name of the sandbox to unarchive
+        in: path
+        name: sandboxName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sandbox'
+          description: Sandbox recreated successfully
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to unarchive this sandbox
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Sandbox does not exist
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict - The sandbox is not archived
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:update
+      - ApiKeyAuth: []
+      summary: Unarchive sandbox
+      tags:
+      - compute
+  /sandboxes/by-external-id/{externalId}:
+    get:
+      description: Returns the most recent non-terminated sandbox matching the given
+        external ID. If no active sandbox is found, returns 404.
+      operationId: GetSandboxByExternalId
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sandbox'
+          description: successful operation
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to view sandboxes
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - No active sandbox with this external ID
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:get
+      - ApiKeyAuth: []
+      summary: Get sandbox by external ID
+      tags:
+      - compute
+    parameters:
+    - description: Caller-owned external identifier for the sandbox
+      in: path
+      name: externalId
+      required: true
+      schema:
+        type: string
+  /schedule-executions:
+    get:
+      description: Returns schedule execution submissions across the workspace, newest
+        first by default. Status describes submission acceptance, not process completion.
+        since and until are inclusive RFC 3339 bounds on creation time.
+      operationId: ListScheduleExecutions
+      parameters:
+      - description: Number of items per page
+        in: query
+        name: limit
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - $ref: '#/components/parameters/PaginationCursor'
+      - description: Sort by creation time. Defaults to newest first.
+        in: query
+        name: sort
+        required: false
+        schema:
+          enum:
+          - createdAt:desc
+          - createdAt:asc
+          type: string
+      - $ref: '#/components/parameters/PaginationQuery'
+      - description: Filter by process submission acceptance status. Historical rows
+          without status do not match this filter.
+        in: query
+        name: status
+        required: false
+        schema:
+          enum:
+          - succeeded
+          - failed
+          type: string
+      - description: Filter by sandbox name.
+        in: query
+        name: sandbox
+        required: false
+        schema:
+          type: string
+      - description: Filter by schedule id.
+        in: query
+        name: schedule
+        required: false
+        schema:
+          type: string
+      - description: Inclusive beginning of the createdAt window, as RFC 3339.
+        in: query
+        name: since
+        required: false
+        schema:
+          format: date-time
+          type: string
+      - description: Inclusive end of the createdAt window, as RFC 3339.
+        in: query
+        name: until
+        required: false
+        schema:
+          format: date-time
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleExecutionList'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:get
+      - ApiKeyAuth: []
+      summary: List Workspace Schedule Executions
+      tags:
+      - compute
+  /schedules:
+    get:
+      description: Returns schedule definitions across the workspace, newest first
+        by default.
+      operationId: ListSchedules
+      parameters:
+      - description: Number of items per page
+        in: query
+        name: limit
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - $ref: '#/components/parameters/PaginationCursor'
+      - description: Sort by creation time. Defaults to newest first.
+        in: query
+        name: sort
+        required: false
+        schema:
+          enum:
+          - createdAt:desc
+          - createdAt:asc
+          type: string
+      - $ref: '#/components/parameters/PaginationQuery'
+      - description: Filter by sandbox name.
+        in: query
+        name: sandbox
+        required: false
+        schema:
+          type: string
+      - description: Filter schedules by stored timing type. sleep resolves to at
+          before persistence.
+        in: query
+        name: type
+        required: false
+        schema:
+          enum:
+          - cron
+          - at
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleEntryList'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:get
+      - ApiKeyAuth: []
+      summary: List Workspace Schedules
+      tags:
+      - compute
+  /schedules/metrics:
+    get:
+      description: Returns active sandbox and scheduling metrics for a UTC minute
+        window. since is inclusive and until is exclusive. The default window is the
+        last 24 hours and the maximum is 7 days. Execution status describes submission
+        acceptance, not process completion. Execution totals begin accumulating when
+        metrics collection is enabled and can lag recent firings briefly.
+      operationId: GetSandboxScheduleMetrics
+      parameters:
+      - description: Inclusive beginning of the metrics window, as RFC 3339. Normalized
+          down to a UTC minute, must be within the last 7 days, and defaults to 24
+          hours before until.
+        in: query
+        name: since
+        required: false
+        schema:
+          format: date-time
+          type: string
+      - description: Exclusive end of the metrics window, as RFC 3339. Normalized
+          down to a UTC minute and defaults to the current minute.
+        in: query
+        name: until
+        required: false
+        schema:
+          format: date-time
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxScheduleMetrics'
+          description: successful operation
+      security:
+      - OAuth2:
+        - sandboxes:get
+      - ApiKeyAuth: []
+      summary: Get Sandbox Scheduling Metrics
+      tags:
+      - compute
+  /secrets:
+    delete:
+      description: Deletes a secret by name (query parameter) from the workspace.
+      operationId: DeleteSecretByQuery
+      parameters:
+      - description: Name of the secret
+        in: query
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Secret'
+          description: successful operation
+      security:
+      - OAuth2:
+        - secrets:delete
+      - ApiKeyAuth: []
+      summary: Delete secret by query
+      tags:
+      - secrets
+      x-stainless-ignore: true
+    get:
+      description: Lists the secrets of the workspace. Values are write-only and never
+        returned.
+      operationId: ListSecrets
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Secret'
+                type: array
+          description: successful operation
+      security:
+      - OAuth2:
+        - secrets:list
+      - ApiKeyAuth: []
+      summary: List secrets
+      tags:
+      - secrets
+    post:
+      description: Creates or updates a secret by name. Each call stores a new immutable
+        version; the latest version is the one resolved by the proxy.
+      operationId: UpsertSecret
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Secret'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Secret'
+          description: successful operation
+      security:
+      - OAuth2:
+        - secrets:create
+      - ApiKeyAuth: []
+      summary: Upsert secret
+      tags:
+      - secrets
+  /secrets/{secretName}:
+    delete:
+      description: Deletes a secret and all its versions from the workspace.
+      operationId: DeleteSecret
+      parameters:
+      - description: Name of the secret
+        in: path
+        name: secretName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Secret'
+          description: successful operation
+      security:
+      - OAuth2:
+        - secrets:delete
+      - ApiKeyAuth: []
+      summary: Delete secret
+      tags:
+      - secrets
   /service_accounts:
     get:
       description: Returns all service accounts in the workspace. Service accounts
@@ -6081,6 +9762,9 @@ paths:
                       type: string
                     name:
                       description: Service account name
+                      type: string
+                    role:
+                      description: Role of the service account in the workspace
                       type: string
                     updated_at:
                       description: Last update timestamp
@@ -6112,6 +9796,14 @@ paths:
                 name:
                   description: Service account name
                   type: string
+                role:
+                  description: Role of the service account in the workspace. Defaults
+                    to admin on creation; unchanged on update when omitted.
+                  enum:
+                  - viewer
+                  - member
+                  - admin
+                  type: string
               required:
               - name
               type: object
@@ -6136,6 +9828,9 @@ paths:
                     type: string
                   name:
                     description: Service account name
+                    type: string
+                  role:
+                    description: Role of the service account in the workspace
                     type: string
                   updated_at:
                     description: Last update timestamp
@@ -6162,6 +9857,19 @@ paths:
         required: true
         schema:
           type: string
+      - description: Also revoke every service account this one created, directly
+          or through the service accounts it created, and every API key those service
+          accounts created or own. Use it to end all access that started from a leaked
+          credential. Safe to repeat if a call fails partway. Run it on the service
+          account itself rather than after a plain delete, since the API keys of a
+          service account that is already deleted can no longer be found. On a service
+          account that provisions others, such as one used by CI or infrastructure
+          as code, it also revokes every service account that one ever created.
+        in: query
+        name: cascade
+        required: false
+        schema:
+          type: boolean
       responses:
         "200":
           content:
@@ -6180,6 +9888,21 @@ paths:
                   name:
                     description: Service account name
                     type: string
+                  revoked:
+                    description: Only with cascade. What was revoked along with this
+                      service account.
+                    properties:
+                      api_keys:
+                        description: IDs of the revoked API keys
+                        items:
+                          type: string
+                        type: array
+                      service_accounts:
+                        description: Client IDs of the revoked service accounts
+                        items:
+                          type: string
+                        type: array
+                    type: object
                   updated_at:
                     description: Last update timestamp
                     type: string
@@ -6215,6 +9938,14 @@ paths:
                 name:
                   description: Service account name
                   type: string
+                role:
+                  description: Role of the service account in the workspace. Defaults
+                    to admin on creation; unchanged on update when omitted.
+                  enum:
+                  - viewer
+                  - member
+                  - admin
+                  type: string
               type: object
         required: true
       responses:
@@ -6234,6 +9965,9 @@ paths:
                     type: string
                   name:
                     description: Service account name
+                    type: string
+                  role:
+                    description: Role of the service account in the workspace
                     type: string
                   updated_at:
                     description: Last update timestamp
@@ -6341,6 +10075,188 @@ paths:
       required: true
       schema:
         type: string
+  /snapshots:
+    get:
+      description: Returns the snapshots of the workspace, newest first by default,
+        including the ones whose source object has been deleted. Starting with API
+        version 2026-04-28 the response is wrapped in `{data, meta}` and supports
+        cursor pagination via the `cursor` and `limit` query parameters; older versions
+        keep returning a bare array.
+      operationId: ListSnapshots
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxSnapshotList'
+          description: successful operation
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:list
+      - ApiKeyAuth: []
+      summary: List snapshots
+      tags:
+      - compute
+    post:
+      description: Captures a snapshot from a source object. The snapshot belongs
+        to the workspace rather than to its source, so it survives the deletion of
+        the object it was captured from, and carries what creating a sandbox or an
+        application from it needs.
+      operationId: CreateSnapshot
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxSnapshotRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxSnapshot'
+          description: Snapshot created successfully
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Source object does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:update
+      - ApiKeyAuth: []
+      summary: Create snapshot
+      tags:
+      - compute
+  /snapshots/{snapshotName}:
+    delete:
+      description: Deletes a snapshot. There is a single snapshot object, so this
+        removes it for the whole workspace, whether or not the object it was captured
+        from still exists.
+      operationId: DeleteSnapshot
+      parameters:
+      - description: ID of the snapshot
+        in: path
+        name: snapshotName
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Snapshot deleted successfully
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Snapshot does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:delete
+      - ApiKeyAuth: []
+      summary: Delete snapshot
+      tags:
+      - compute
+    get:
+      description: Returns a snapshot of the workspace by ID.
+      operationId: GetSnapshot
+      parameters:
+      - description: ID of the snapshot
+        in: path
+        name: snapshotName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxSnapshot'
+          description: successful operation
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Snapshot does not exist
+      security:
+      - OAuth2:
+        - sandboxes:get
+      - ApiKeyAuth: []
+      summary: Get snapshot
+      tags:
+      - compute
+  /snapshots/{snapshotName}/fork:
+    post:
+      description: Creates a new sandbox or application from a snapshot. The snapshot
+        is enough on its own, so this works after the object it was captured from
+        has been deleted.
+      operationId: ForkSnapshot
+      parameters:
+      - description: ID of the snapshot to create the resource from
+        in: path
+        name: snapshotName
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxForkRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxForkResponse'
+          description: Resource created successfully
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - Snapshot does not exist
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - sandboxes:create
+      - ApiKeyAuth: []
+      summary: Fork snapshot
+      tags:
+      - compute
   /templates:
     get:
       description: Returns all deployment templates available for creating agents,
@@ -6386,10 +10302,12 @@ paths:
         - templates:get
       - ApiKeyAuth: []
       summary: Get template
+      tags:
+      - templates
   /users:
     get:
       description: Returns all team members in the workspace including their roles
-        (admin or member) and invitation status.
+        (admin, member or viewer) and invitation status.
       operationId: ListWorkspaceUsers
       responses:
         "200":
@@ -6696,18 +10614,33 @@ paths:
         type: string
   /volumes:
     get:
-      description: Returns all persistent storage volumes in the workspace. Volumes
-        can be attached to sandboxes for durable file storage that persists across
-        sessions and sandbox deletions.
+      description: Returns persistent storage volumes in the workspace. Volumes can
+        be attached to sandboxes for durable file storage that persists across sessions
+        and sandbox deletions. Starting with API version 2026-04-28 the response is
+        wrapped in `{data, meta}` and supports cursor pagination via the `cursor`
+        and `limit` query parameters; older versions keep returning a bare array of
+        volumes.
       operationId: ListVolumes
+      parameters:
+      - $ref: '#/components/parameters/PaginationCursor'
+      - $ref: '#/components/parameters/PaginationLimit'
+      - $ref: '#/components/parameters/PaginationSort'
+      - $ref: '#/components/parameters/PaginationQuery'
+      - $ref: '#/components/parameters/PaginationAnchor'
+      - description: Filter volumes by external ID. When set, only volumes matching
+          this caller-owned identifier are returned.
+        in: query
+        name: externalId
+        required: false
+        schema:
+          type: string
+      - $ref: '#/components/parameters/ListingStatus'
       responses:
         "200":
           content:
             application/json:
               schema:
-                items:
-                  $ref: '#/components/schemas/Volume'
-                type: array
+                $ref: '#/components/schemas/VolumeList'
           description: successful operation
         "401":
           content:
@@ -6910,6 +10843,56 @@ paths:
       summary: Update volume
       tags:
       - volumes
+  /volumes/by-external-id/{externalId}:
+    get:
+      description: Returns an active volume matching the given external ID. If no
+        active volume is found, returns 404.
+      operationId: GetVolumeByExternalId
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+          description: successful operation
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized - Invalid or missing authentication credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden - Insufficient permissions to view volumes
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not found - No active volume with this external ID
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal server error
+      security:
+      - OAuth2:
+        - volumes:get
+      - ApiKeyAuth: []
+      summary: Get volume by external ID
+      tags:
+      - volumes
+    parameters:
+    - description: Caller-owned external identifier for the volume
+      in: path
+      name: externalId
+      required: true
+      schema:
+        type: string
   /vpcs:
     get:
       operationId: ListVPCs
@@ -7336,6 +11319,17 @@ paths:
         required: true
         schema:
           type: string
+      - description: When true, the response includes a resourceCounts map with the
+          number of agents, functions, models, sandboxes, policies, jobs, volumes,
+          volumetemplates, integrationconnections, previews, customdomains, serviceaccounts
+          and images currently in this workspace. Off by default — each count is one
+          extra indexed query.
+        in: query
+        name: countResources
+        required: false
+        schema:
+          default: false
+          type: boolean
       responses:
         "200":
           content:
@@ -7436,60 +11430,6 @@ paths:
       tags:
       - workspaces
       x-stainless-ignore: true
-  /workspaces/{workspaceName}/decline:
-    post:
-      description: Declines an invitation to a workspace.
-      operationId: DeclineWorkspaceInvitation
-      parameters:
-      - description: Name of the workspace
-        in: path
-        name: workspaceName
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PendingInvitation'
-          description: Invitation successfully declined
-      security:
-      - OAuth2:
-        - workspaces:decline
-      - ApiKeyAuth: []
-      summary: Decline invitation to workspace
-      tags:
-      - workspaces
-      x-stainless-ignore: true
-  /workspaces/{workspaceName}/join:
-    post:
-      description: Accepts an invitation to a workspace.
-      operationId: AcceptWorkspaceInvitation
-      parameters:
-      - description: Name of the workspace
-        in: path
-        name: workspaceName
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PendingInvitationAccept'
-          description: Invitation successfully accepted
-        "404":
-          description: Workspace or invitation not found
-      security:
-      - OAuth2:
-        - workspaces:accept
-      - ApiKeyAuth: []
-      summary: Accept invitation to workspace
-      tags:
-      - workspaces
-      x-stainless-ignore: true
   /workspaces/{workspaceName}/leave:
     delete:
       description: Leaves a workspace.
@@ -7522,6 +11462,15 @@ paths:
     post:
       description: Check if a workspace is available.
       operationId: CheckWorkspaceAvailability
+      parameters:
+      - description: When true, return a structured WorkspaceAvailability object with
+          a machine-readable reason and human-readable message instead of a bare boolean.
+          Defaults to false for backwards compatibility.
+        in: query
+        name: withReason
+        required: false
+        schema:
+          type: boolean
       requestBody:
         content:
           application/json:
@@ -7538,7 +11487,9 @@ paths:
           content:
             application/json:
               schema:
-                type: boolean
+                oneOf:
+                - type: boolean
+                - $ref: '#/components/schemas/WorkspaceAvailability'
           description: successful operation
       summary: Check workspace availability
       tags:

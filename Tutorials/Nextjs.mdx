@@ -1,6 +1,6 @@
 ---
 title: 'Run Next.js in a sandbox'
-description: 'Configure a Next.js application to run in a Blaxel sandbox'
+description: 'Run a Next.js application inside a Blaxel sandbox and expose it securely through preview URLs, with setup steps and end-to-end code examples.'
 ---
 
 This tutorial explains how to run a Next.js application inside a Blaxel sandbox and expose it securely using sandbox preview URLs.
@@ -97,7 +97,7 @@ curl http://localhost:8080/process \
   -d '{
     "name": "dev-server",
     "workingDir": "/app",
-    "command": "npm run dev -- --port 3000",
+    "command": "npm run dev -- --hostname $HOST --port 3000",
     "waitForCompletion": false,
     "restartOnFailure": true,
     "maxRestarts": 25
@@ -164,9 +164,6 @@ const sandbox = await SandboxInstance.createIfNotExists({
   },
   image: "nextjs-template:latest",
   memory: 4096,
-  ports: [
-    { name: "preview", target: 3000, protocol: "HTTP" },
-  ],
 });
 ```
 
@@ -222,7 +219,7 @@ async function startDevServer(sandbox: SandboxInstance) {
   console.log("Starting Next.js dev server...");
   await sandbox.process.exec({
     name: "dev-server",
-    command: "npm run dev -- --port 3000",
+    command: "npm run dev -- --hostname $HOST --port 3000",
     workingDir: "/app",
     waitForPorts: [3000],
     restartOnFailure: true,
@@ -248,7 +245,7 @@ logStream.close();
 
 ## Access the Next.js application
 
-Once everything is running, the Next.js application will be available at `https://<PREVIEW-URL>?bl_preview_token=<TOKEN>`
+Once everything is running, the Next.js application will be available at `https://<PREVIEW-URL>?bl_preview_token=<TOKEN>`.
 
 ## Complete example
 
@@ -273,7 +270,7 @@ const responseHeaders = {
 async function startDevServer(sandbox: SandboxInstance) {
   await sandbox.process.exec({
     name: "dev-server",
-    command: "npm run dev -- --port 3000",
+    command: "npm run dev -- --hostname $HOST --port 3000",
     workingDir: "/app",
     waitForPorts: [3000],
     restartOnFailure: true,
@@ -291,9 +288,6 @@ async function main() {
       },
       image: "nextjs-template:latest",
       memory: 4096,
-      ports: [
-        { name: "preview", target: 3000, protocol: "HTTP" },
-      ]
     });
 
     // Create preview

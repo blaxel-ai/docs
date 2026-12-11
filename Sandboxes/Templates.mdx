@@ -1,44 +1,49 @@
 ---
-title: "Templates"
-description: "Create reusable sandbox templates with pre-configured tools, languages, and frameworks using Dockerfiles. Deploy new sandboxes from templates in seconds."
+title: "Build reusable sandbox images with Dockerfiles"
+sidebarTitle: "Images"
+description: "Create reusable sandbox images with pre-configured tools, languages, and frameworks using Dockerfiles. Deploy new sandboxes from images in seconds."
 ---
 
-Sandbox templates allow you to create customized & reusable sandbox environments. They define the tools, languages, frameworks, and configurations that will be available when you spawn a new sandbox instance.
+Sandbox images allow you to create customized & reusable sandbox environments. They define the tools, languages, frameworks, and configurations that will be available when you spawn a new sandbox instance.
 
-Templates are particularly useful for teams who need standardized environments or for creating many specialized sandboxes for repeated use cases (codegen agent, Git PR reviews agent, etc.).
+Images are particularly useful for teams who need standardized environments or for creating many specialized sandboxes for repeated use cases (codegen agent, Git PR review agent, etc.).
 
-## What are sandbox templates?
+To free storage occupied by images you no longer use, see [clean up unused images](#clean-up-unused-images).
 
-Sandbox templates are pre-configured images that serve as blueprints for creating sandboxes. Each template includes:
+## What are sandbox images?
+
+Sandbox images are pre-configured container images that serve as blueprints for creating sandboxes. Each image includes:
 
 - **Base environment**: Operating system and runtime configurations
 - **Tools**: Languages, frameworks, and development tools
 - **Configuration**: Environment variables, startup scripts, …
 - **Resources**: Memory allocated
 
-When you create a sandbox from a template, Blaxel provisions a new instance with all the specifications defined in that template.
+When you create a sandbox from an image, Blaxel provisions a new instance with all the specifications defined in that image.
 
-### How sandbox templates work
+### How sandbox images work
 
-1. **Initial setup**: Follow this guide to create your sandbox template for the first time. Use `bl push` to push the template to Blaxel, or `bl deploy` to push the template and also create a sandbox from it.
-2. **Build phase**: Your Dockerfile is used to create a container with all required tools and configurations.
+1. **Initial setup**: Follow this guide to create your sandbox image for the first time. Use `bl push` to publish the image to Blaxel's registry without creating a new sandbox or affecting existing sandboxes, or `bl deploy` to push the image and also create a sandbox from it.
+2. **Build phase**: Your Dockerfile is used to create a container with all required tools and configurations. Blaxel then [slims the image](#image-slimming), removing files that are usually only needed at build time.
 3. **Initialization phase**: The sandbox API is injected and startup commands are executed.
-4. **Instantiation**: New sandboxes can be spawned from this template in seconds.
+4. **Instantiation**: New sandboxes can be spawned from this image in seconds.
 
 <Note>
-  You cannot directly use "library" container images (such as those hosted on Docker Hub and other registries) as sandbox templates. Instead, you must create one or more custom template images for your sandboxes using Dockerfiles and ensure that each template image includes Blaxel's sandbox API binary. This is necessary for sandbox functionality like process management and file operations.
+  You cannot directly use "library" container images (such as those hosted on Docker Hub and other registries) as sandbox images. Instead, you must create one or more custom images for your sandboxes using Dockerfiles and ensure that each image includes Blaxel's sandbox API binary. This is necessary for sandbox functionality like process management and file operations.
 </Note>
 
-## Pre-built templates
+## Pre-built images
 
-Blaxel provides a library of pre-built templates for common needs.
+Blaxel provides a library of pre-built container images for common needs.
 
 | Image | Description |
 |-------|-------------|
-| [`blaxel/base-image:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/base-image) | Minimal environment with Node.js 22 (Alpine) |
+| [`blaxel/base-image:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/base-image) | Minimal environment with Node.js 22 (Alpine) and Python 3.12 |
 | [`blaxel/py-app:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/py-app) | Python 3.12 development environment |
 | [`blaxel/ts-app:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/ts-app) | TypeScript development environment with Node.js 22 (slim) |
 | [`blaxel/node:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/node) | Node.js development environment with Node.js 23 (Alpine) |
+| [`blaxel/claude-code:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/claude-code) | Claude Code CLI environment with Node.js 24 (slim) |
+| [`blaxel/codex:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/codex) | Codex CLI environment with Node.js 24 (slim) |
 | [`blaxel/nextjs:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/nextjs) | Next.js development environment with Node.js 22 (Alpine) |
 | [`blaxel/vite:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/vite) | Vite + React + TS development environment with Node.js 22 (Alpine) |
 | [`blaxel/astro:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/astro) | Astro development environment with Node.js 22 (Alpine) |
@@ -47,41 +52,36 @@ Blaxel provides a library of pre-built templates for common needs.
 | [`blaxel/lightpanda:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/lightpanda) | Lightweight headless browser |
 | [`blaxel/playwright-chromium:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/playwright-chromium) | Playwright + Chromium browser automation environment with Node.js 20 |
 | [`blaxel/playwright-firefox:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/playwright-firefox) | Playwright + Firefox browser automation environment with Node.js 20 |
-| [`blaxel/docker-in-sandbox:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/docker-in-sandbox) | Docker-in-Docker environment |
+| [`blaxel/docker-in-sandbox:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/docker-in-sandbox) | Docker environment |
 | [`blaxel/xfce-vnc:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/xfce-vnc) | XFCE desktop environment with VNC |
 | [`blaxel/cua-xfce:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/cua-xfce) | XFCE desktop environment with CUA |
 | [`blaxel/jupyter-notebook:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/jupyter-notebook) | Jupyter Notebook with Python 3.12 |
 | [`blaxel/jupyter-server:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/jupyter-server) | Jupyter Server with Python 3.12 |
 | [`blaxel/benchmark:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/benchmark) | Sandbox benchmarking environment  |
-| [`blaxel/vibekit-claude:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/vibekit-claude) | VibeKit coding agent framework for Claude |
-| [`blaxel/vibekit-codex:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/vibekit-codex) | VibeKit coding agent framework for OpenAI Codex |
-| [`blaxel/vibekit-gemini:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/vibekit-gemini) | VibeKit coding agent framework for Google Gemini |
-| [`blaxel/vibekit-grok:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/vibekit-grok) | VibeKit coding agent framework for xAI Grok |
-| [`blaxel/vibekit-opencode:latest`](https://github.com/blaxel-ai/sandbox/tree/main/hub/vibekit-opencode) | VibeKit coding agent framework for OpenCode |
 
-## Custom templates
+## Custom images
 
-You can also customize a template for specific needs.
+You can also customize an image for specific needs.
 
-### Create a sandbox template
+### Create a sandbox image
 
-You can create a customized sandbox template using the Blaxel CLI or REST API.
+You can create a customized sandbox image using the Blaxel CLI or REST API.
 
 #### Blaxel CLI
 
-##### 1. Initialize a template
+##### 1. Initialize an image
 
-Start by creating a new sandbox template using the Blaxel CLI:
+Start by creating a new sandbox image using the Blaxel CLI:
 
 ```bash
 bl new sandbox mytemplate
 ```
 
-This creates a new directory with the essential template files:
+This creates a new directory with the essential image files:
 
 ```text
 mytemplate/
-├── blaxel.toml        # Template configuration
+├── blaxel.toml        # Image configuration
 ├── Makefile           # Build commands
 ├── Dockerfile         # Defines the sandbox environment
 └── entrypoint.sh      # Initialization script
@@ -89,7 +89,7 @@ mytemplate/
 
 ##### 2. Customize the Dockerfile
 
-The Dockerfile is the heart of your template. It defines what will be available in your sandbox environment.
+The Dockerfile is the heart of your image. It defines what will be available in your sandbox environment.
 
 ```docker
 # Choose a base image
@@ -115,9 +115,13 @@ ENTRYPOINT ["/entrypoint.sh"]
 
 **Always include** the _sandbox-api_ binary from the Blaxel base image. This is required for sandbox functionality like process management and file operations.
 
-##### 3. Configure template settings
+<Warning>
+  This example installs `make` and `g++`. Those compilers are available in `RUN` steps, then removed by [image slimming](#image-slimming) before the sandbox starts. Set `slim = false` when the running sandbox needs them.
+</Warning>
 
-The `blaxel.toml` file defines your template’s runtime configuration:
+##### 3. Configure image settings
+
+The `blaxel.toml` file defines your image’s runtime configuration:
 
 ```toml
 name = "mytemplate"
@@ -145,12 +149,12 @@ PYTHON_ENV = "development"
 ```
 
 <Note>
-  Currently, it is not possible to add or update environment variables for a sandbox after it is created. Ensure that any required environment variables are defined in your Dockerfile, your `blaxel.toml` file, or at sandbox creation time using the Blaxel SDKs.
+  Variables set here apply to every sandbox created from this image. On the new sandbox generation, you can also [update variables on a running sandbox](/Sandboxes/Variables-and-secrets#update-variables-on-an-existing-sandbox) or [give them a new value when you fork a sandbox](/Sandboxes/Fork#fork-with-new-environment-variables). See the [variables and secrets](/Sandboxes/Variables-and-secrets) documentation for details.
 </Note>
 
 ##### 4. Define initialization
 
-The `entrypoint.sh` script runs when a sandbox is created from your template:
+The `entrypoint.sh` script runs when a sandbox is created from this image:
 
 ```bash
 #!/bin/sh
@@ -185,7 +189,7 @@ wait
 
 ##### 5. Build and test locally
 
-Before creating the template on Blaxel, test it locally:
+Before pushing the image to Blaxel, test it locally:
 
 ```bash
 # Build the Docker image
@@ -199,9 +203,9 @@ make run
 # Example: curl http://127.0.0.1:8080/process
 ```
 
-##### 6. Push the template
+##### 6. Push the image
 
-Once satisfied with your configuration, push the template to Blaxel:
+Once satisfied with your configuration, push the image to Blaxel:
 
 ```bash
 bl push
@@ -214,7 +218,7 @@ This will:
 3. Return an image ID you can use for creating sandboxes
 
 <Tip>
-  Use `bl deploy` instead if you also want Blaxel to automatically create a first sandbox from the template, so you can test it:
+  Use `bl deploy` instead if you also want Blaxel to automatically create a first sandbox from this image, so you can test it:
 
   ```bash
   bl deploy
@@ -226,12 +230,791 @@ This will:
   bl get sandbox mytemplate --watch
   ```
 
-  You can safely delete the sandbox afterwards, and keep using the template for new sandboxes.
+  You can safely delete the sandbox afterwards, and keep using the image for new sandboxes.
 </Tip>
+
+#### Blaxel SDK
+
+The Blaxel SDK includes a declarative image builder that lets you define custom sandbox images directly in your code using a fluent, chainable API. Instead of writing Dockerfiles manually, you describe your image step by step, and the SDK generates the Dockerfile, builds the image, and deploys it as a sandbox.
+
+This approach is ideal for dynamic image definitions, CI/CD pipelines, or when your image configuration depends on runtime logic.
+
+<Note>
+  The declarative image builder is available in the **TypeScript** and **Python** SDKs. The Go SDK does not support this feature.
+</Note>
+
+Here is a simple example of how to use it:
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ImageInstance } from "@blaxel/core";
+
+const image = ImageInstance.fromRegistry("python:3.11-slim")
+  .aptInstall("git", "curl")
+  .workdir("/app")
+  .pipInstall("requests", "httpx", "pydantic")
+  .env({ PYTHONUNBUFFERED: "1" });
+
+const sandbox = await image.build({
+  name: "my-sandbox",
+  memory: 4096,
+});
+```
+
+```python Python
+from blaxel.core import ImageInstance
+
+image = (
+    ImageInstance.from_registry("python:3.11-slim")
+    .apt_install("git", "curl")
+    .workdir("/app")
+    .pip_install("requests", "httpx", "pydantic")
+    .env(PYTHONUNBUFFERED="1")
+)
+
+sandbox = await image.build(
+    name="my-sandbox",
+    memory=4096,
+)
+```
+
+</CodeGroup>
+
+The three steps to use the image builder are:
+
+1. **Define**: Use the fluent API to describe your image starting from a base image.
+2. **Chain**: Each method returns a new immutable `ImageInstance`, so you can branch and reuse configurations.
+3. **Build**: Call `build()` to generate a Dockerfile, package it with any local files, upload it to Blaxel, and deploy it as a sandbox.
+
+The SDK automatically injects the Blaxel sandbox API binary and sets a default entrypoint (if you haven't specified one), so your image is ready to use as a sandbox without manual configuration.
+
+##### Select a base image
+
+Start by selecting a base image from any Docker registry:
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ImageInstance } from "@blaxel/core";
+
+const image = ImageInstance.fromRegistry("ubuntu:22.04");
+```
+
+```python Python
+from blaxel.core import ImageInstance
+
+image = ImageInstance.from_registry("ubuntu:22.04")
+```
+
+</CodeGroup>
+
+##### Execute build commands
+
+Execute shell commands during the image build:
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("node:20")
+  .runCommands(
+    "apt-get update && apt-get install -y python3 make g++"
+  );
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("node:20")
+    .run_commands(
+        "apt-get update && apt-get install -y python3 make g++",
+    )
+)
+```
+
+</CodeGroup>
+
+##### Use package managers
+
+The SDK provides convenience methods for common package managers. These generate optimized `RUN` commands with sensible defaults (e.g., cache cleanup for apt).
+
+###### Python (pip)
+
+<CodeGroup>
+
+```typescript TypeScript
+// Simple install
+const image = ImageInstance.fromRegistry("python:3.11-slim")
+  .pipInstall("requests", "numpy>=1.20", "pandas");
+
+// With options
+const image = ImageInstance.fromRegistry("python:3.11-slim")
+  .pipInstall(
+    { indexUrl: "https://my-private-index.com/simple", pre: true },
+    "my-package",
+    "another-package"
+  );
+```
+
+```python Python
+# Simple install
+image = (
+    ImageInstance.from_registry("python:3.11-slim")
+    .pip_install("requests", "numpy>=1.20", "pandas")
+)
+
+# With options
+image = (
+    ImageInstance.from_registry("python:3.11-slim")
+    .pip_install(
+        "my-package",
+        "another-package",
+        index_url="https://my-private-index.com/simple",
+        pre=True,
+    )
+)
+```
+
+</CodeGroup>
+
+###### Python (uv)
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("python:3.11-slim")
+  .runCommands("pip install uv")
+  .uvInstall("requests", "httpx");
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("python:3.11-slim")
+    .run_commands("pip install uv")
+    .uv_install("requests", "httpx")
+)
+```
+
+</CodeGroup>
+
+###### Node.js (npm, yarn, pnpm, bun)
+
+<CodeGroup>
+
+```typescript TypeScript
+// Install specific packages with npm (default)
+const image = ImageInstance.fromRegistry("node:20-alpine")
+  .npmInstall("express", "typescript");
+
+// Use a different package manager
+const image = ImageInstance.fromRegistry("node:20-alpine")
+  .npmInstall(
+    { packageManager: "pnpm", globalInstall: true },
+    "turbo"
+  );
+
+// Install from package.json (no packages specified)
+const image = ImageInstance.fromRegistry("node:20-alpine")
+  .workdir("/app")
+  .copy("package.json", "/app/package.json")
+  .npmInstall();
+```
+
+```python Python
+# Install specific packages with npm (default)
+image = (
+    ImageInstance.from_registry("node:20-alpine")
+    .npm_install("express", "typescript")
+)
+
+# Use a different package manager
+image = (
+    ImageInstance.from_registry("node:20-alpine")
+    .npm_install("turbo", package_manager="pnpm", global_install=True)
+)
+
+# Install from package.json (no packages specified)
+image = (
+    ImageInstance.from_registry("node:20-alpine")
+    .workdir("/app")
+    .copy("package.json", "/app/package.json")
+    .npm_install()
+)
+```
+
+</CodeGroup>
+
+###### Install system packages (apt, apk)
+
+<CodeGroup>
+
+```typescript TypeScript
+// Debian/Ubuntu (apt-get)
+const image = ImageInstance.fromRegistry("ubuntu:22.04")
+  .aptInstall("git", "curl", "build-essential");
+
+// Alpine (apk)
+const image = ImageInstance.fromRegistry("node:20-alpine")
+  .apkAdd("git", "curl", "python3");
+```
+
+```python Python
+# Debian/Ubuntu (apt-get)
+image = (
+    ImageInstance.from_registry("ubuntu:22.04")
+    .apt_install("git", "curl", "build-essential")
+)
+
+# Alpine (apk)
+image = (
+    ImageInstance.from_registry("node:20-alpine")
+    .apk_add("git", "curl", "python3")
+)
+```
+
+</CodeGroup>
+
+###### Use other package managers
+
+<CodeGroup>
+
+```typescript TypeScript
+// Ruby gems
+const image = ImageInstance.fromRegistry("ruby:3.2")
+  .gemInstall("rails", "bundler");
+
+// Rust crates
+const image = ImageInstance.fromRegistry("rust:1.75")
+  .cargoInstall({ locked: true }, "cargo-watch", "cargo-edit");
+
+// Go packages
+const image = ImageInstance.fromRegistry("golang:1.22")
+  .goInstall("github.com/golangci/golangci-lint/cmd/golangci-lint@latest");
+
+// PHP Composer
+const image = ImageInstance.fromRegistry("php:8.3-cli")
+  .composerInstall("laravel/framework", "guzzlehttp/guzzle");
+
+// Python CLI tools (pipx)
+const image = ImageInstance.fromRegistry("python:3.11")
+  .pipxInstall("black", "ruff");
+```
+
+```python Python
+# Ruby gems
+image = (
+    ImageInstance.from_registry("ruby:3.2")
+    .gem_install("rails", "bundler")
+)
+
+# Rust crates
+image = (
+    ImageInstance.from_registry("rust:1.75")
+    .cargo_install("cargo-watch", "cargo-edit", locked=True)
+)
+
+# Go packages
+image = (
+    ImageInstance.from_registry("golang:1.22")
+    .go_install("github.com/golangci/golangci-lint/cmd/golangci-lint@latest")
+)
+
+# PHP Composer
+image = (
+    ImageInstance.from_registry("php:8.3-cli")
+    .composer_install("laravel/framework", "guzzlehttp/guzzle")
+)
+
+# Python CLI tools (pipx)
+image = (
+    ImageInstance.from_registry("python:3.11")
+    .pipx_install("black", "ruff")
+)
+```
+
+</CodeGroup>
+
+##### Add Dockerfile instructions
+
+All standard Dockerfile instructions are available as methods.
+
+###### Specify the working directory
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("node:20")
+  .workdir("/app");
+```
+
+```python Python
+image = ImageInstance.from_registry("node:20").workdir("/app")
+```
+
+</CodeGroup>
+
+###### Define environment variables
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("python:3.11")
+  .env({
+    PYTHONUNBUFFERED: "1",
+    APP_ENV: "production",
+  });
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("python:3.11")
+    .env(PYTHONUNBUFFERED="1", APP_ENV="production")
+)
+```
+
+</CodeGroup>
+
+###### Copy files
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("node:20")
+  .workdir("/app")
+  .copy("package.json", "/app/package.json")
+  .copy("src", "/app/src");
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("node:20")
+    .workdir("/app")
+    .copy("package.json", "/app/package.json")
+    .copy("src", "/app/src")
+)
+```
+
+</CodeGroup>
+
+###### Expose ports
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("node:20")
+  .expose(3000, 8080);
+```
+
+```python Python
+image = ImageInstance.from_registry("node:20").expose(3000, 8080)
+```
+
+</CodeGroup>
+
+###### Set an entrypoint
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("python:3.11")
+  .entrypoint("python", "-m", "uvicorn", "main:app");
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("python:3.11")
+    .entrypoint("python", "-m", "uvicorn", "main:app")
+)
+```
+
+</CodeGroup>
+
+###### Add users
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("ubuntu:22.04")
+  .runCommands("useradd -m appuser")
+  .user("appuser");
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("ubuntu:22.04")
+    .run_commands("useradd -m appuser")
+    .user("appuser")
+)
+```
+
+</CodeGroup>
+
+###### Add labels and build arguments
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("python:3.11")
+  .label({ version: "1.0", maintainer: "team@example.com" })
+  .arg("BUILD_ENV", "production");
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("python:3.11")
+    .label(version="1.0", maintainer="team@example.com")
+    .arg("BUILD_ENV", "production")
+)
+```
+
+</CodeGroup>
+
+##### Add local files
+
+Copy files and directories from your local machine into the image:
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("python:3.11")
+  .workdir("/app")
+  .addLocalFile("./config.json", "/app/config.json")
+  .addLocalDir("./src", "/app/src");
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("python:3.11")
+    .workdir("/app")
+    .add_local_file("./config.json", "/app/config.json")
+    .add_local_dir("./src", "/app/src")
+)
+```
+
+</CodeGroup>
+
+Local files are resolved to absolute paths, included in the build context, and `COPY`-ed into the image. You can optionally provide a `contextName` (TypeScript) / `context_name` (Python) parameter to control the filename in the build context.
+
+##### Build and deploy
+
+###### Basic build
+
+<CodeGroup>
+
+```typescript TypeScript
+const sandbox = await image.build({
+  name: "my-sandbox",
+});
+```
+
+```python Python
+sandbox = await image.build(name="my-sandbox")
+```
+
+</CodeGroup>
+
+###### Build with all options
+
+<CodeGroup>
+
+```typescript TypeScript
+const sandbox = await image.build({
+  name: "my-sandbox",
+  memory: 8192,                // Memory in MB (default: 4096)
+  timeout: 900000,             // Timeout in ms (default: 900000 = 15 min)  — NOTE: Python SDK uses seconds
+  sandboxVersion: "latest",    // Sandbox API version
+  onStatusChange: (status) => {
+    console.log(`Build status: ${status}`);
+  },
+});
+```
+
+```python Python
+sandbox = await image.build(
+    name="my-sandbox",
+    memory=8192,                          # Memory in MB (default: 4096)
+    timeout=900.0,                        # Timeout in seconds (default: 900)  — NOTE: TypeScript SDK uses ms
+    sandbox_version="latest",             # Sandbox API version
+    on_status_change=lambda s: print(f"Build status: {s}"),
+)
+```
+
+</CodeGroup>
+
+The `build()` method automatically:
+- Injects the Blaxel sandbox API binary
+- Sets a default entrypoint if none was specified
+- Packages the Dockerfile and local files into a ZIP archive
+- Uploads and deploys the image as a sandbox
+- Runs the default [image slimming](#image-slimming) pass after the Docker build
+- Polls until the sandbox reaches `DEPLOYED` or `FAILED` status
+
+###### Inspect the generated Dockerfile
+
+You can preview the Dockerfile without building:
+
+<CodeGroup>
+
+```typescript TypeScript
+const image = ImageInstance.fromRegistry("python:3.11-slim")
+  .aptInstall("git")
+  .workdir("/app")
+  .pipInstall("requests");
+
+console.log(image.dockerfile);
+// FROM python:3.11-slim
+// RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+// WORKDIR /app
+// RUN pip install requests
+```
+
+```python Python
+image = (
+    ImageInstance.from_registry("python:3.11-slim")
+    .apt_install("git")
+    .workdir("/app")
+    .pip_install("requests")
+)
+
+print(image.dockerfile)
+# FROM python:3.11-slim
+# RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+# WORKDIR /app
+# RUN pip install requests
+```
+
+</CodeGroup>
+
+###### Write to disk
+
+You can also write the image to a folder for manual inspection or use with `bl deploy`:
+
+<CodeGroup>
+
+```typescript TypeScript
+// Write to a specific directory
+const buildDir = image.write("./output", "my-image");
+
+// Write to a temporary directory
+const tempDir = image.writeTemp();
+```
+
+```python Python
+# Write to a specific directory
+build_dir = image.write("./output", "my-image")
+
+# Write to a temporary directory
+temp_dir = image.write_temp()
+```
+
+</CodeGroup>
+
+<a id="size-the-build-environment"></a>
+
+##### Size the build environment
+
+Large images can run out of memory or disk while they build. Set `buildMemory` and `buildVolume` (`build_memory` and `build_volume` in Python) on `build()` to size the temporary environment the image is built in. These are the same settings as `bl push --memory` and `--volume`, or `[build].memoryMb` and `[build].volumeMb` in [`blaxel.toml`](/deployment-reference).
+
+<CodeGroup>
+
+```typescript TypeScript
+const sandbox = await image.build({
+  name: "my-sandbox",
+  memory: 4096,
+  buildMemory: 16384,
+  buildVolume: 32768,
+});
+```
+
+```python Python
+sandbox = await image.build(
+    name="my-sandbox",
+    memory=4096,
+    build_memory=16384,
+    build_volume=32768,
+)
+```
+
+</CodeGroup>
+
+| Option | Range (MB) | Description |
+|--------|------------|-------------|
+| `buildMemory` / `build_memory` | 1 to 32768 | Memory of the build environment |
+| `buildVolume` / `build_volume` | 0 to 131072 | Disk attached to the build for its intermediate layers. `0` builds in memory |
+
+When you omit them, the platform defaults apply. They only affect the build. The deployed sandbox uses `memory`.
+
+<Note>
+  These options require `@blaxel/core` 0.3.28 or later, or `blaxel` 0.4.16 or later. HIPAA workspaces do not support `buildVolume`; omit it or set it to `0`.
+</Note>
+
+##### Understand immutability and branching
+
+Each method returns a new `ImageInstance`, leaving the original unchanged. This lets you create base images and branch from them:
+
+<CodeGroup>
+
+```typescript TypeScript
+// Define a shared base
+const base = ImageInstance.fromRegistry("python:3.11-slim")
+  .aptInstall("git", "curl")
+  .workdir("/app");
+
+// Branch for different use cases
+const mlImage = base
+  .pipInstall("torch", "transformers", "datasets")
+  .env({ CUDA_VISIBLE_DEVICES: "0" });
+
+const webImage = base
+  .pipInstall("fastapi", "uvicorn", "sqlalchemy")
+  .expose(8000)
+  .entrypoint("python", "-m", "uvicorn", "main:app", "--host", "::");
+
+// Build both independently
+const mlSandbox = await mlImage.build({ name: "ml-sandbox", memory: 16384 });
+const webSandbox = await webImage.build({ name: "web-sandbox", memory: 4096 });
+```
+
+```python Python
+# Define a shared base
+base = (
+    ImageInstance.from_registry("python:3.11-slim")
+    .apt_install("git", "curl")
+    .workdir("/app")
+)
+
+# Branch for different use cases
+ml_image = (
+    base
+    .pip_install("torch", "transformers", "datasets")
+    .env(CUDA_VISIBLE_DEVICES="0")
+)
+
+web_image = (
+    base
+    .pip_install("fastapi", "uvicorn", "sqlalchemy")
+    .expose(8000)
+    .entrypoint("python", "-m", "uvicorn", "main:app", "--host", "::")
+)
+
+# Build both independently
+ml_sandbox = await ml_image.build(name="ml-sandbox", memory=16384)
+web_sandbox = await web_image.build(name="web-sandbox", memory=4096)
+```
+
+</CodeGroup>
+
+##### Example script
+
+A complete example building a Node.js / Python development sandbox:
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ImageInstance } from "@blaxel/core";
+
+const sandbox = await ImageInstance.fromRegistry("node:20-bookworm-slim")
+  // System dependencies
+  .aptInstall("git", "curl", "build-essential")
+  // Working directory
+  .workdir("/app")
+  // Node.js dependencies
+  .npmInstall({ packageManager: "npm", globalInstall: true }, "turbo")
+  // Environment
+  .env({
+    NODE_ENV: "development",
+    EDITOR: "code",
+  })
+  // Expose dev server ports
+  .expose(3000, 5173)
+  // Build and deploy
+  .build({
+    name: "node-dev",
+    memory: 8192,
+    onStatusChange: (status) => console.log(`Status: ${status}`),
+  });
+
+console.log("Sandbox deployed:", sandbox.metadata?.name);
+```
+
+```python Python
+import asyncio
+from blaxel.core import ImageInstance
+
+async def main():
+    sandbox = await (
+        ImageInstance.from_registry("python:3.12-slim")
+        # System dependencies
+        .apt_install("git", "curl", "build-essential")
+        # Working directory
+        .workdir("/app")
+        # Python dependencies
+        .pip_install("httpie", "ipython", "requests", "fastapi", "uvicorn")
+        # Environment
+        .env(
+            PYTHONUNBUFFERED="1",
+            EDITOR="code",
+        )
+        # Expose dev server port
+        .expose(8000)
+        # Build and deploy
+        .build(
+            name="python-dev",
+            memory=8192,
+            on_status_change=lambda s: print(f"Status: {s}"),
+        )
+    )
+
+    print("Sandbox deployed:", sandbox.metadata.name if sandbox.metadata else None)
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+##### API reference
+
+###### Methods
+
+| Method | Description |
+|--------|-------------|
+| `fromRegistry` / `from_registry` | Create an image from a Docker registry base image |
+| `runCommands` / `run_commands` | Run shell commands (`RUN`) |
+| `workdir` | Set working directory (`WORKDIR`) |
+| `env` | Set environment variables (`ENV`) |
+| `copy` | Copy from build context (`COPY`) |
+| `addLocalFile` / `add_local_file` | Add a local file to build context and image |
+| `addLocalDir` / `add_local_dir` | Add a local directory to build context and image |
+| `expose` | Expose ports (`EXPOSE`) |
+| `entrypoint` | Set container entrypoint (`ENTRYPOINT`) |
+| `user` | Set the user (`USER`) |
+| `label` | Add labels (`LABEL`) |
+| `arg` | Define build arguments (`ARG`) |
+| `pipInstall` / `pip_install` | Install Python packages with pip |
+| `uvInstall` / `uv_install` | Install Python packages with uv |
+| `pipxInstall` / `pipx_install` | Install Python CLI apps with pipx |
+| `aptInstall` / `apt_install` | Install Debian/Ubuntu packages |
+| `apkAdd` / `apk_add` | Install Alpine packages |
+| `npmInstall` / `npm_install` | Install Node.js packages (npm/yarn/pnpm/bun) |
+| `gemInstall` / `gem_install` | Install Ruby gems |
+| `cargoInstall` / `cargo_install` | Install Rust crates |
+| `goInstall` / `go_install` | Install Go packages |
+| `composerInstall` / `composer_install` | Install PHP packages |
+| `build` | Build and deploy as a sandbox. See [Size the build environment](#size-the-build-environment) for build options |
+| `write` | Write image to a folder |
+| `writeTemp` / `write_temp` | Write image to a temporary folder |
+
+###### Properties
+
+| Property | Description |
+|----------|-------------|
+| `dockerfile` | Generated Dockerfile content |
+| `hash` | 12-character SHA256 hash of the image configuration |
+| `baseImage` / `base_image` | Base image tag |
+
 
 #### Blaxel API
 
-Although less common, it is also possible to create a sandbox template and sandbox by directly interacting with the Blaxel API.
+Although less common, it is also possible to create a sandbox image and sandbox by directly interacting with the Blaxel API.
 
 Ensure that you have the following:
 
@@ -255,8 +1038,8 @@ mytemplate/
 └── entrypoint.sh          # Optional - for custom initialization
 ```
 
-- The Dockerfile is the heart of your template. It defines what will be available in your sandbox environment. [See an example](#2-customize-the-dockerfile).
-- The `entrypoint.sh` script runs when a sandbox is created from your template. [See an example](#4-define-initialization).
+- The Dockerfile is the heart of your image. It defines what will be available in your sandbox environment. [See an example](#2-customize-the-dockerfile).
+- The `entrypoint.sh` script runs when a sandbox is created from this image. [See an example](#4-define-initialization).
 
 The Dockerfile can reference and use any files included in the ZIP archive. Everything gets extracted and built together as a Docker image.
 
@@ -299,7 +1082,7 @@ curl -v -X POST "https://api.blaxel.ai/v0/sandboxes?upload=true" \
 
 Note the `upload=true` query parameter in the request, which indicates intent to upload custom code.
 
-The Blaxel API returns a JSON response. The response contains an `x-blaxel-upload-url` response header, containing the target URL to use when uploading your template. The URL is in the response headers, not the JSON body.
+The Blaxel API returns a JSON response. The response contains an `x-blaxel-upload-url` response header, containing the target URL to use when uploading your image. The URL is in the response headers, not the JSON body.
 
 Example response:
 
@@ -308,7 +1091,7 @@ HTTP/2 200
 x-blaxel-upload-url: https://controlplane-prod-build-sources...
 ```
 
-Refer to the documentation on [sandbox configuration parameters](#understand-sandbox-configuration) for more information on the body of the POST request.
+Refer to the documentation on [sandbox configuration parameters](/Sandboxes/Overview#understand-sandbox-configuration) for more information on the body of the POST request.
 
 ##### 3. Upload ZIP archive
 
@@ -342,11 +1125,12 @@ The `status` field of the response will progress through these values:
 | `DEPLOYING` | Container is being deployed to the cluster |
 | `DEPLOYED` | Sandbox is ready to use |
 | `FAILED` | Deployment failed (check build logs) |
-| `DEACTIVATED` | Sandbox has been deactivated |
+
+See [sandbox deployment statuses](/Sandboxes/Overview#sandbox-deployment-statuses) for the full list of statuses a sandbox can report outside of this initial deployment flow.
 
 Continue polling every 3-5 seconds until the status reaches `DEPLOYED` or `FAILED`.
 
-A first sandbox with that template is automatically created on Blaxel once deployment succeeds. You can safely delete the sandbox and keep using the template for new sandboxes.
+A first sandbox from that image is automatically created on Blaxel once deployment succeeds. You can safely delete the sandbox and keep using the image for new sandboxes.
 
 ##### Example script
 
@@ -540,10 +1324,10 @@ while true; do
     echo ""
     echo -e "${RED}✗ Deployment failed${NC}"
     echo ""
-    echo "Check build logs with:"
-    echo "  curl -X GET '$BASE_URL/sandboxes/$SANDBOX_NAME/build-logs' \\"
+    echo "Check the sandbox status for error details:"
+    echo "  curl -s -X GET '$BASE_URL/sandboxes/$SANDBOX_NAME' \\"
     echo "    -H 'Authorization: Bearer \$BL_API_KEY' \\"
-    echo "    -H 'X-Blaxel-Workspace: \$BL_WORKSPACE'"
+    echo "    -H 'X-Blaxel-Workspace: \$BL_WORKSPACE' | jq ."
     exit 1
   elif [ "$STATUS" = "DEACTIVATED" ] || [ "$STATUS" = "DEACTIVATING" ] || [ "$STATUS" = "DELETING" ]; then
     echo ""
@@ -870,14 +1654,68 @@ python main.py
 
 </CodeGroup>
 
+### Deploy from a private registry
 
-### Use a custom template
+Instead of building from source, you can point `blaxel.toml` directly at an image in a private registry:
 
-Once your custom template is created, spawn new sandboxes instantly by using the image ID:
+```toml
+type = "sandbox"
+name = "my-custom-sandbox"
+image = "docker.io/myuser/my-sandbox:latest"
+
+[runtime]
+memory = 4096
+```
+
+The image must include the [sandbox API binary](#2-customize-the-dockerfile).
+
+You can then push or deploy the image using `bl push` or `bl deploy` as usual.
+
+To configure registry credentials, you have three options (listed in priority order):
+
+1. Pass the credentials inline to `bl push` or `bl deploy` with the `--registry-cred` flag
+
+    ```shell
+    bl push --image docker.io/myuser/my-sandbox:latest --name my-custom-sandbox  --registry-cred "docker.io=myuser:mypassword"
+    ```
+
+2. Pass the credentials from a different configuration file to `bl push` or `bl deploy` with the `--docker-config` flag
+
+    ```shell
+    bl push --image docker.io/myuser/my-sandbox:latest --name my-custom-sandbox --docker-config ~/.docker/config.json
+    ```
+
+3. Place a `.docker/config.json` in your project directory using the standard Docker config format (you can copy your existing `~/.docker/config.json`). The file will be automatically detected and used by `bl push` or `bl deploy`.
+
+    <Warning>Add `.docker/config.json` to your `.gitignore` to avoid committing registry credentials to source control.</Warning>
+
+    ```json
+    {
+      "auths": {
+        "docker.io": {
+          "auth": "<base64 of username:password>"
+        }
+      }
+    }
+    ```
+
+The following registries are currently supported:
+
+- Docker Hub
+- GitHub Container Registry
+- Google Artifact Registry
+- Amazon ECR
+- Any private registry which supports Basic auth
+
+### Use a custom image
+
+Once an image is successfully pushed, you can spawn new sandboxes instantly by using its image ID.
+
+Use the following command to retrieve the image ID of the most recently pushed image:
 
 ```docker
 # Retrieve your IMAGE_ID
-bl get sandboxes mytemplate -ojson | jq -r '.[0].spec.runtime.image'
+bl get image sandbox/mytemplate --latest
 ```
 
 <CodeGroup>
@@ -910,9 +1748,21 @@ sandbox = await SandboxInstance.create({
 
 </CodeGroup>
 
-### Update a custom template
+### Run the workload as a non-root user
 
-To update an existing custom template:
+Everything in a sandbox runs as `root` by default. To scope processes, terminals and filesystem operations to an unprivileged user while the sandbox API keeps the privileges it needs, declare the user in your Dockerfile and enable the feature:
+
+```docker
+RUN adduser -D -u 10001 -h /blaxel app
+USER app
+ENV BL_SANDBOX_USER_ENABLED=true
+```
+
+See [running sandbox workloads as a non-root user](/Sandboxes/Non-root-user) for the entrypoint variant, what stays privileged, and the limitations.
+
+### Update a custom image
+
+To update an existing custom image:
 
 1. Modify your Dockerfile or configuration
 2. Rebuild locally to test changes
@@ -924,6 +1774,202 @@ bl push
 
 The new revision becomes available while the old one remains accessible.
 
+## Image slimming
+
+After the Docker build finishes, Blaxel runs a slimming pass on the image root filesystem. The pass reduces image size and sandbox boot time. It removes a fixed list of paths that are typically only needed while the image is building:
+
+- package manager caches
+- documentation and man pages
+- headers and static libraries
+- systemd
+- Python `__pycache__` directories
+- build toolchains, including `make`, `gcc`, `g++`, `cmake`, `autoconf`, and `automake`
+
+The same paths are removed from every image. `RUN` instructions can still use these tools while the image is building. The tools are absent when a sandbox starts from the published image.
+
+`bl push` and `bl deploy` run this pass. Local `docker build` and `make run` keep the filesystem Docker produced. A binary can exist in that local container and be missing from the sandbox. The SDK `build()` method uploads the image to the same pipeline, so the pass runs there too.
+
+Slimming is enabled by default. For images you publish with `bl push` or `bl deploy`, disable it in `blaxel.toml` when the running sandbox needs a compiler or another build tool:
+
+```toml
+[build]
+slim = false
+```
+
+With `slim = false`, the image keeps caches, documentation, headers, and build tools. The image is larger. Sandboxes take longer to boot. Leave slimming enabled when those files are only needed to compile dependencies during the image build.
+
+## Clean up unused images
+
+Use the Blaxel Console to delete unused image tags in bulk and free image storage. This is useful after repeated builds or when you approach your total image-size quota. Check your account's limits on the [Quotas page](https://app.blaxel.ai/account/quotas).
+
+Cleanup applies to the selected workspace, across resource types, not only sandbox images. Image tags referenced by existing resources are kept, including those used by sandboxes on standby. Unused tags can be deleted even when another tag of the same image is still in use.
+
+<Warning>
+  Cleanup permanently deletes unused image tags and cannot be undone. An image pushed with `bl push` but not referenced by a resource can be deleted, even if you plan to use it later. Review any images or old tags you want to keep for future deployments before confirming.
+</Warning>
+
+To clean up images:
+
+1. Open the [Blaxel Console](https://app.blaxel.ai) and select the workspace you want to clean up.
+2. In the sidebar, open Sandboxes > Images. Review the images and their Total size values.
+3. Click Cleanup Unused to open the Cleanup Unused Images dialog.
+4. Review the warning and type `cleanup` in the confirmation field.
+5. Click Cleanup Images to delete unused image tags.
+
+The image list refreshes after cleanup. If image storage is still near your quota, review the remaining images and their tags to identify what you still need. Cleanup does not delete your sandboxes or other resources.
+
+## Share images across workspaces and accounts
+
+Once you have a custom image, you can share it with other workspaces in the same [account](/Security/Workspace-access-control), or with other accounts - for example, to promote an image from `development` to `production` without rebuilding or re-pushing, or to share an image between different teams. Only the metadata record is copied to the target workspace or account; the underlying storage stays in the source.
+
+When you share an image:
+
+1. The metadata is copied to the target workspace or account, pointing to the same underlying data in the source.
+2. The target workspace or account can use the shared image to create sandboxes, just like a locally-owned image.
+3. Storage billing stays with the source workspace or account.
+4. New tags pushed to the source image are automatically propagated to all workspaces and accounts it is shared with.
+
+Shared images in the consuming workspace or account include a `sourceWorkspace` field. In the [Blaxel Console](https://app.blaxel.ai), they are marked with a badge showing the source workspace or account name.
+
+### Prerequisites
+
+- When sharing between workspaces or accounts, you must be an **administrator** of the source workspace. When sharing between accounts, your share request will be completed only when it receives approval from an administrator of the target account.
+- The image must be **locally owned** in the source workspace or account. You cannot re-share an image that was shared to you from elsewhere.
+
+### Share an image
+
+#### Blaxel Console
+
+To share with another workspace in the same account:
+
+1. Navigate to the **Images** page in the source workspace.
+2. Click the actions menu (three dots) on the image you want to share.
+3. Select **Share**.
+4. In the dialog, select the **Same account** tab.
+5. Select the target workspace from the dropdown.
+6. Click **Share** to confirm.
+
+    ![Share between workspaces](/images/sandboxes/share-workspace.webp)
+
+The shared image appears immediately in the target workspace's image list.
+
+To share with another account:
+
+1. Navigate to the **Images** page in the source workspace.
+2. Click the actions menu (three dots) on the image you want to share.
+3. Select **Share**.
+4. In the dialog, select the **Different account** tab.
+5. Select the target account from the dropdown.
+6. Click **Share** to confirm.
+
+    ![Share between accounts](/images/sandboxes/share-account.webp)
+
+The share request must be approved by an administrator of the target account.
+
+#### Blaxel CLI
+
+<Note>
+  Currently, the Blaxel CLI only supports image sharing across workspaces. To share images across accounts, use the Blaxel Console or the Management API instead.
+</Note>
+
+Use the [`bl share image`](/cli-reference/commands/bl_share_image) command:
+
+```bash
+bl share image sandbox/<imageName> --workspace <targetWorkspace>
+```
+
+<Note>
+Sharing applies to the entire image (all tags). Tag-qualified references like `sandbox/my-template:v1.0` are not accepted.
+</Note>
+
+#### Management API
+
+For sharing between workspaces in the same account:
+
+```bash
+curl -X POST "https://api.blaxel.ai/v0/images/sandbox/{imageName}/share" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: $BL_WORKSPACE" \
+  -H "Content-Type: application/json" \
+  -d '{"targetWorkspace": "production"}'
+```
+
+For sharing between workspaces in different accounts:
+
+```bash
+curl -X POST "https://api.blaxel.ai/v0/images/sandbox/{imageName}/share" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: $SOURCE_WORKSPACE" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "targetWorkspace": "production",
+    "targetAccountId": "TARGET-ACCOUNT-ID"
+  }'
+```
+
+<Tip>
+  The target account ID can be obtained from the **Workspace settings** page of the Blaxel Console.
+</Tip>
+
+### List shared images
+
+#### Blaxel Console
+
+On the image detail page in the [Blaxel Console](https://app.blaxel.ai), images shared across workspaces or accounts are listed with the option to revoke sharing for each workspace or account individually.
+
+#### Management API
+
+```bash
+curl -X GET "https://api.blaxel.ai/v0/images/sandbox/{imageName}/share" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: $BL_WORKSPACE"
+```
+
+### Unshare an image
+
+Unsharing removes the metadata record from the target workspace or account. The image data in the source workspace is not affected.
+
+You cannot delete an image (or individual tags) while it is shared. You must unshare from all connected workspaces or accounts first.
+
+<Warning>
+After unsharing, any deployments in the target workspace or account that reference the shared image will fail on their next restart or scale-up. Make sure no active deployments depend on the image before unsharing.
+</Warning>
+
+#### Blaxel Console
+
+1. Navigate to the **Images** page in the source workspace.
+2. Open the image detail page.
+3. In the shared workspaces list, click **Unshare** next to the target workspace or account you want to revoke.
+
+#### Blaxel CLI
+
+Use the [`bl unshare image`](/cli-reference/commands/bl_unshare_image) command:
+
+```bash
+bl unshare image sandbox/<imageName> --workspace <targetWorkspace>
+```
+
+#### Management API
+
+```bash
+curl -X DELETE "https://api.blaxel.ai/v0/images/sandbox/{imageName}/share/{targetWorkspace}" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: $BL_WORKSPACE"
+```
+
+### Billing
+
+Storage billing is tied to the source workspace. Metering and costs remain with the workspace that originally pushed the image, regardless of how many workspaces or accounts it is shared with.
+
+The consuming workspace or account pays nothing for image storage of shared images.
+
+### Constraints and limitations
+
+- **No re-sharing**: A shared image cannot be re-shared from the consuming workspace to a third workspace or account. Only the original owner can share.
+- **Deletion protection**: You cannot delete an image (or individual tags) while it is shared with other workspaces or accounts. You must unshare from all target workspaces first.
+- **Whole image only**: Sharing applies to the entire image with all its tags. You cannot share individual tags.
+- **Admin-only**: Both sharing and unsharing require administrator permissions.
+
 ## Best practices
 
 ### 1. Optimize for cold starts
@@ -932,6 +1978,7 @@ The new revision becomes available while the old one remains accessible.
 - Minimize layers in Dockerfile
 - Pre-install only essential packages
 - Defer optional installations to runtime
+- Leave [image slimming](#image-slimming) enabled unless the sandbox needs build tools at runtime
 
 ### 2. Cache dependencies
 
@@ -948,7 +1995,7 @@ RUN npm install
 
 ### 3. Security considerations
 
-- Don’t include secrets in templates
+- Don’t include secrets in images
 - Use Blaxel’s secrets management for sensitive data
 - Keep base images updated
 - Scan for vulnerabilities regularly
@@ -962,3 +2009,13 @@ Choose appropriate resources for your use case:
 | Light development     | 2GB    |
 | Small web application | 4GB    |
 | Full-stack web        | 8GB    |
+
+
+<CardGroup cols={2}>
+  <Card title="Volume templates" icon="database" href="/Volumes/Volumes-templates">
+    Pre-populate volumes with files for faster environment setup.
+  </Card>
+  <Card title="Workspace access control" icon="lock" href="/Security/Workspace-access-control">
+    Understand accounts, workspaces, and admin permissions.
+  </Card>
+</CardGroup>

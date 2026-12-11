@@ -2,7 +2,7 @@
 
 title: 'Inference API'
 
-description: 'Reference for inference endpoints generated for agents, model APIs, and MCP servers deployed on the Global Agentics Network.'
+description: 'HTTP reference for the inference endpoints automatically generated when you deploy agents, model APIs, and MCP servers on the Global Agentics Network.'
 
 ---
 
@@ -68,6 +68,8 @@ curl -X GET "https://sbx-{your-sandbox}-$(bl workspace --current).{region}.bl.ru
 -H "Content-Type: application/json" \
 -H "X-Blaxel-Authorization: Bearer $(bl token)"
 ```
+
+`etc` is resolved relative to the filesystem service's working directory. To address the absolute path `/etc`, URL-encode the leading slash as `%2Fetc`. See [Address file paths over HTTP](/Sandboxes/Filesystem#address-file-paths-over-http) for details and multipart upload examples.
 
 </Tab>
 <Tab title="Query agent">
@@ -136,7 +138,7 @@ Learn how to run tool calls through your MCP server.
 
 ### Manage sessions
 
-To simulate multi-turn conversations, you can pass on request headers. You'll need your client to generate this ID and pass it using any header which you can retrieve via the code (e.g. `Thread-Id`). Without a thread ID, the agent won't maintain nor use any conversation memory when processing the request.
+To simulate multi-turn conversations, you can pass on request headers. You'll need your client to generate this ID and pass it using any header which you can retrieve via the code (e.g. `Thread-Id`). Without a thread ID, the agent won't maintain or use any conversation memory when processing the request.
 
 This is only available for agent requests.
 

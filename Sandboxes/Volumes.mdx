@@ -1,6 +1,8 @@
 ---
 
-title: 'Volumes'
+title: 'Volumes for sandboxes'
+
+sidebarTitle: 'Volumes'
 
 description: 'Attach Blaxel Volumes to sandboxes for persistent storage that survives sandbox destruction and recreation, with mount path configuration.'
 
@@ -20,11 +22,13 @@ To use a volume, attach it **when you create a sandbox** by passing an array of 
 
 Each configuration must include the `name` of the volume to attach and the `mountPath` where it will be accessible inside the sandbox's filesystem. The mount path **will override the existing content** of a directory.
 
+Use `createIfNotExists()` / `create_if_not_exists()` so that re-running your setup code is safe even if the sandbox already exists with the volume attached:
+
 <CodeGroup>
 ```typescript TypeScript
 import { SandboxInstance } from "@blaxel/core";
 
-const sandbox = await SandboxInstance.create({
+const sandbox = await SandboxInstance.createIfNotExists({
   name: "my-sandbox",
   image: "blaxel/nextjs:latest",
   memory: 4096,
@@ -41,7 +45,7 @@ const sandbox = await SandboxInstance.create({
 ```python Python
 from blaxel.core import SandboxInstance
 
-sandbox = await SandboxInstance.create({
+sandbox = await SandboxInstance.create_if_not_exists({
   "name": "my-sandbox",
   "image": "blaxel/nextjs:latest",
   "memory": 4096,
@@ -59,6 +63,12 @@ sandbox = await SandboxInstance.create({
 Any files written to the `/app` directory within this sandbox will be stored on `my-volume` and will persist even if this sandbox is deleted.
 
 At this time, you cannot detach a volume from a sandbox.
+
+## Check volume attachment status
+
+Each volume returned from the API includes a `state.attachedTo` field indicating which sandbox the volume is currently attached to.
+
+When a sandbox is deleted, Blaxel automatically clears this field on the volume. You can therefore check `state.attachedTo` directly to determine whether a volume is free to attach to a new sandbox.
 
 <CardGroup cols={2}>
   <Card title="Learn more about volumes" icon="box" href="/Volumes/Overview">

@@ -1,12 +1,13 @@
 ---
 
-title: 'Deploy multiple resources'
+title: 'Deploy multiple agents from a mono-repo'
+sidebarTitle: 'Deploy multiple resources'
 
-description: 'Deploy multiple agents with shared context from a mono-repo.'
+description: 'Deploy multiple Blaxel agents from a single mono-repo with shared configuration, dependencies, and context to streamline multi-agent workloads.'
 
 ---
 
-You can use a **shared context from a same single repository** to deploy multiple resources, mixing [batch jobs](../Jobs/Overview), [agents](Overview), [MCP servers](../Functions/Overview), etc.
+You can use a **shared context from a single repository** to deploy multiple resources, mixing [batch jobs](../Jobs/Overview), [agents](Overview), [MCP servers](../Functions/Overview), etc.
 
 ## Deploying multiple resources
 
@@ -38,7 +39,7 @@ myrepo
     |- sharedfile
 ```
 
-No changes are required to your `blaxel.toml`. However, in your `Dockerfile`, paths **must be relative** to the root context. For example, replace `COPY src src` with`COPY myagent/src src`
+No changes are required to your `blaxel.toml`. However, in your `Dockerfile`, paths **must be relative** to the root context. For example, replace `COPY src src` with `COPY myagent/src src`.
 
 This allows you to reference shared resources:
 

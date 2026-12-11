@@ -2,7 +2,7 @@
 
 title: 'Develop agents in Python'
 
-description: 'Use the Blaxel SDK to develop and run a custom agent in Python.'
+description: 'Build, test, and run a custom Python agent locally with the Blaxel SDK and CLI, with code examples for LangChain, CrewAI, and other frameworks.'
 
 ---
 
@@ -24,7 +24,7 @@ In the generated folder, you'll find a standard server in the entrypoint file `m
 
 ### Requirements & limitations
 
-Agents Hosting have few requirements or limitations:
+Agents Hosting has few requirements or limitations:
 
 - The only requirement to deploy an app on Agents Hosting is that it exposes an HTTP API server which is bound on `HOST` (for the host) and `PORT` (for the port). **These two environment variables are required for the host+port combo.**
     - You can use [express](https://expressjs.com/), [fastify](https://fastify.dev/), [FastAPI](https://fastapi.tiangolo.com/), etc. for this.
@@ -49,11 +49,11 @@ model = await bl_model("Model-name-on-Blaxel");
 
 The model is automatically converted to your chosen framework's format based on the `FRAMEWORK_NAME` specified in the import.
 
-Available frameworks :
+Available frameworks:
 
-- [LangGraph/LangChain](https://python.langchain.com/docs/concepts/chat_models/) : `langgraph`
-- [CrewAI](https://docs.crewai.com/concepts/llms) : `crewai`
-- [LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/models/llms/) : `llamaindex()`
+- [LangGraph/LangChain](https://python.langchain.com/docs/concepts/chat_models/): `langgraph`
+- [CrewAI](https://docs.crewai.com/concepts/llms): `crewai`
+- [LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/models/llms/): `llamaindex()`
 - [OpenAI Agents](https://github.com/openai/openai-agents-python): `openai()`
 - [Pydantic AI Agents](https://github.com/pydantic/pydantic-ai): `pydantic()`
 - [Google ADK](https://github.com/google/adk-python/blob/main/src/google/adk/models/lite_llm.py): `googleadk()`
@@ -78,7 +78,7 @@ await bl_tools(['Tool-Server-name-on-Blaxel'])
 
 Like for a model, the retrieved tools are automatically converted to the format of the framework you want to use based on the Blaxel SDK package imported. Available frameworks are `langgraph` ([LangGraph/Langchain](https://python.langchain.com/api_reference/core/tools/langchain_core.tools.structured.StructuredTool.html)), `llamaindex` ([LlamaIndex](https://docs.llamaindex.ai/en/stable/module_guides/deploying/agents/tools/)), `crewai` ([CrewAI](https://docs.crewai.com/concepts/tools)), `openai` ([OpenAI Agents](https://github.com/openai/openai-agents-python)), `pydantic` ([PydanticAI Agents](https://github.com/pydantic/pydantic-ai)) and `googleadk` ([Google ADK](https://github.com/google/adk-python/blob/main/src/google/adk/tools/base_tool.py)).
 
-You can develop agents by **mixing tools defined locally in your agents, and tools defined as remote servers**. Using separated tools prevents monolithic designs which make maintenance easier in the long run. Let's look at a practical example combining remote and local tools. The code below uses two tools:
+You can develop agents by **mixing tools defined locally in your agents, and tools defined as remote servers**. Using separated tools prevents monolithic designs which makes maintenance easier in the long run. Let's look at a practical example combining remote and local tools. The code below uses two tools:
 
 1. `blaxel-search`: A remote tool server on Blaxel providing web search functionality (learn how to create your own MCP servers [here](../Functions/Create-MCP-server))
 2. `weather`: A local tool that accepts a city parameter and returns a mock weather response (always "sunny")
@@ -115,7 +115,7 @@ async def agent(input: str) -> AsyncGenerator[str, None]:
             if msg.content:
                 if not msg.tool_calls:
                    yield msg.content
-        # This to show a call has been made to a tool, usefull if you want to show the tool call in your interface
+        # This to show a call has been made to a tool, useful if you want to show the tool call in your interface
         if type_ == "updates":
             if "tools" in stream_chunk:
                 for msg in stream_chunk["tools"]["messages"]:
@@ -332,6 +332,49 @@ first_agent_response = await bl_agent("first_agent").run(input);
 second_agent_response = await bl_agent("second_agent").run(first_agent_response);
 ```
 
+## List agents
+
+To retrieve all agents in your workspace, use the Management API list endpoint with pagination.
+
+<Note>
+  Pagination is recommended for list operations because retrieving all available resources in a single request is slow and resource-intensive, and therefore does not scale well.
+</Note>
+
+Request the first page:
+
+```bash
+curl 'https://api.blaxel.ai/v0/agents?limit=50' \
+  -H 'X-Blaxel-Authorization: Bearer YOUR-API-KEY' \
+  -H 'Blaxel-Version: 2026-04-28'
+```
+
+The response includes a `data` array and a `meta` object:
+
+```json
+{
+  "data": [ ... ],
+  "meta": {
+    "hasMore": true,
+    "nextCursor": "...",
+    "total": 312
+  }
+}
+```
+
+Pass `meta.nextCursor` as `cursor` on the next request and repeat until `meta.hasMore` is `false`:
+
+```bash
+curl 'https://api.blaxel.ai/v0/agents?limit=50&cursor=NEXT_CURSOR' \
+  -H 'X-Blaxel-Authorization: Bearer YOUR-API-KEY' \
+  -H 'Blaxel-Version: 2026-04-28'
+```
+
+<Tip>
+  For accounts with multiple workspaces, specify the workspace as an additional request parameter, such as `?workspace=WORKSPACE_NAME&...`, or via an additional `X-Blaxel-Workspace: WORKSPACE_NAME` header in the request.
+</Tip>
+
+For more information, refer to the [API reference documentation](/api-reference/introduction#pagination).
+
 ## Customize the agent deployment
 
 You can set custom parameters for an agent deployment (e.g. specify the agent name, etc.) in the [`blaxel.toml` file](/deployment-reference) at the root of your directory.
@@ -348,13 +391,17 @@ import blaxel.core
 
 When agents and tools are deployed on Blaxel, request logging and tracing happens automatically.
 
+<Note>
+  You do not need to call `logging.basicConfig()` in your agent code. Importing any `blaxel.*` module automatically initializes the logger with the correct formatter for the Blaxel platform.
+</Note>
+
 To add your own custom logs that you can view in the Blaxel Console, use the Python default logger.
 
-```bash
+```python
 import logging
 
-logger = getLogger(__name__)
-logger.info("Hello, world!");
+logger = logging.getLogger(__name__)
+logger.info("Hello, world!")
 ```
 
 ## Template directory reference
@@ -410,8 +457,8 @@ memory = 1024
 - `agents`, `functions`, and `models` fields are also optional. They specify which resources to deploy with the agent. These resources are preloaded during build, eliminating runtime dependencies on the Blaxel control plane and dramatically improving performance.
 - `public` field specifies if the agent is publicly accessible (defaults to `false`).
 - `[env]` section defines environment variables that the agent can access via the SDK. Note that these are NOT [secrets](/Agents/Variables-and-secrets).
-- `[runtime]` section allows to override agent deployment parameters: memory (in MB) to allocate.
-- `[[triggers]]`  and `[triggers.configuration]` sections defines ways to send requests to the agent. You can create both [synchronous and asynchronous](/Agents/Query-agents) trigger endpoints (respectively `type = "http"` or `type = "http-async"`). A private synchronous HTTP endpoint is always created by default, even if you don’t define any trigger here.
+- `[runtime]` section lets you override agent deployment parameters: memory (in MB) to allocate.
+- `[[triggers]]` and `[triggers.configuration]` sections define ways to send requests to the agent. You can create both [synchronous and asynchronous](/Agents/Query-agents) trigger endpoints (respectively `type = "http"` or `type = "http-async"`). A private synchronous HTTP endpoint is always created by default, even if you don’t define any trigger here.
 
 Additionally, you can define an `[entrypoint]` section to specify how Blaxel is going to start your server:
 
@@ -425,7 +472,7 @@ dev = "fastapi dev"
 ...
 ```
 
-- `prod`:  this is the command that will be used to serve your agent
+- `prod`: this is the command that will be used to serve your agent
 
 ```bash
 python src/main.py
@@ -437,7 +484,7 @@ python src/main.py
 fastapi dev
 ```
 
-This `entrypoint` section is optional. If not specified, Blaxel will automatically detect in the agent’s content and configure your agent startup settings.
+This `entrypoint` section is optional. If not specified, Blaxel will automatically detect the agent’s content and configure your agent startup settings.
 
 ## Troubleshooting
 
@@ -452,6 +499,10 @@ If you encounter this error when deploying your agent on Blaxel, ensure that you
 
 <Card title="Develop and deploy an agent on Blaxel using Claude Agent SDK" icon="rocket" href="../Tutorials/Claude-Agent-SDK">
 See an example of building and deploying an agent on Blaxel with Claude Agent SDK.
+</Card>
+
+<Card title="Self-host Claude Managed Agents on Blaxel" icon="server" href="/Tutorials/Claude-Managed-Agents">
+  Deploy a self-hosted Claude Managed Agents environment on Blaxel.
 </Card>
 
 <Card title="Deploy an agent" icon="server" href="/Agents/Deploy-an-agent">

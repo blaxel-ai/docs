@@ -12,9 +12,17 @@ Blaxel uses **streamable HTTP** as its MCP transport mechanism. MCP servers depl
 
 When you deploy an MCP server on Blaxel, an **HTTP endpoint** is generated on Global Agentics Network to connect to the server.
 
-The server endpoint looks like this:
+The Blaxel console shows the server URL. It is on the server's own host, in the region where the server runs:
 
 ```http Connect to an MCP server
+
+https://{SERVER-HOST}.{REGION}.bl.run/mcp
+
+```
+
+The server is also reachable on a path-based URL, which only accepts [API keys](../Security/Access-tokens):
+
+```http Path-based URL
 
 https://run.blaxel.ai/{YOUR-WORKSPACE}/functions/{YOUR-SERVER-NAME}/mcp
 
@@ -22,7 +30,10 @@ https://run.blaxel.ai/{YOUR-WORKSPACE}/functions/{YOUR-SERVER-NAME}/mcp
 
 ### Endpoint authentication
 
-By default, MCP servers deployed on Blaxel aren’t public. It is necessary to authenticate all connections, via a [bearer token](../Security/Access-tokens).
+By default, MCP servers deployed on Blaxel aren’t public. Every connection must be authenticated, in one of two ways:
+
+- Blaxel sign-in (OAuth 2.1): MCP clients such as Claude Code, Codex, Cursor or OpenCode discover it on their own and log you in with your Blaxel account in the browser
+- [Bearer token](../Security/Access-tokens): an API key, for SDKs, scripts, CI and other headless clients
 
 The evaluation of authentication/authorization for messages is managed by the Global Agentics Network based on the [access given in your workspace](../Security/Workspace-access-control).
 
@@ -50,7 +61,7 @@ DEFAULT_CITY = "San Francisco"
 
 - `name`, `workspace`, and `type` fields are optional and serve as default values. Any bl command run in the folder will use these defaults rather than prompting you for input.
 - `[env]` section defines environment variables that the MCP server can access via the SDK. Note that these are NOT [secrets](../Agents/Variables-and-secrets).
-- `[[triggers]]`  and `[triggers.configuration]` sections defines ways to send requests to the MCP servers. You can also make them either private (default) or public (`authenticationType = "public"`).
+- `[[triggers]]` and `[triggers.configuration]` sections define ways to send requests to the MCP servers. You can also make them either private (default) or public (`authenticationType = "public"`).
 
 </Accordion>
 
@@ -116,56 +127,67 @@ tools = await bl_tools(['blaxel-search'])
 
 ### Integrate with AI tools
 
-Add the MCP server to MCP-aware applications and tools. This section has instructions for some popular applications.
+Add the MCP server to MCP-aware applications and tools. Paste the server URL from the Blaxel console. The first time the client connects, it opens the Blaxel sign-in page in your browser. Log in with your usual Blaxel account. No API key is needed.
 
 <Note>
-You must provide your [Blaxel API key](../Security) in the `Authorization` header. If you have access to multiple workspaces, include the workspace header as well.
-
-- Required: `Authorization: Bearer <APIKEY>`
-- Optional (multi-workspace): `X-Blaxel-Workspace: <WORKSPACE_NAME_OR_ID>`
-
+Sign-in works only on the server's own URL shown in the console, such as `https://<SERVER-HOST>.<REGION>.bl.run/mcp`. The path-based `run.blaxel.ai` URL requires an [API key](#use-an-api-key-instead).
 </Note>
 
 <Tabs>
+  <Tab title="Claude Code">
+  Run the following command, then run `/mcp` in Claude Code to sign in:
+
+  ```bash
+  claude mcp add --transport http my-mcp-server https://<SERVER-HOST>.<REGION>.bl.run/mcp
+  ```
+  </Tab>
+  <Tab title="Codex">
+  Run the following commands. The second one opens the Blaxel sign-in if Codex did not open it already:
+
+  ```bash
+  codex mcp add my-mcp-server --url https://<SERVER-HOST>.<REGION>.bl.run/mcp
+  codex mcp login my-mcp-server
+  ```
+  </Tab>
+  <Tab title="OpenCode">
+  Add the server to `opencode.json`:
+
+  ```json
+  {
+    "$schema": "https://opencode.ai/config.json",
+    "mcp": {
+      "my-mcp-server": {
+        "type": "remote",
+        "url": "https://<SERVER-HOST>.<REGION>.bl.run/mcp"
+      }
+    }
+  }
+  ```
+  </Tab>
   <Tab title="Cursor">
   Add the server to `~/.cursor/mcp.json`:
 
   ```json
   {
     "mcpServers": {
-      "blaxel": {
-        "url": "https://run.blaxel.ai/<WORKSPACE_NAME_OR_ID>/functions/blaxel-search/mcp",
-        "headers": {
-          "Authorization": "Bearer <APIKEY>",
-          "X-Blaxel-Workspace": "<OPTIONAL_WORKSPACE>"
-        }
+      "my-mcp-server": {
+        "url": "https://<SERVER-HOST>.<REGION>.bl.run/mcp"
       }
     }
   }
   ```
   </Tab>
-  <Tab title="Claude Code">
-  [Add the remote HTTP server to your Claude Code](https://docs.anthropic.com/en/docs/claude-code/mcp#option-3%3A-add-a-remote-http-server) by running the following command:
-
-  ```bash
-
-  claude mcp add --transport http blaxel https://run.blaxel.ai/<WORKSPACE_NAME_OR_ID>/functions/blaxel-search/mcp \\
-    --header "Authorization: Bearer <APIKEY>" \\
-    --header "X-Blaxel-Workspace: <OPTIONAL_WORKSPACE>"
-  ```
+  <Tab title="Claude desktop">
+  Open Settings, then Connectors, and select Add custom connector. Paste the server URL and connect.
   </Tab>
   <Tab title="Windsurf">
   Add to `~/.codeium/windsurf/mcp_config.json`:
-  ```json
 
+  ```json
   {
     "mcpServers": {
-      "blaxel": {
-        "url": "https://run.blaxel.ai/<WORKSPACE_NAME_OR_ID>/functions/blaxel-search/mcp",
-        "headers": {
-          "Authorization": "Bearer <APIKEY>",
-          "X-Blaxel-Workspace": "<OPTIONAL_WORKSPACE>"
-        }
+      "my-mcp-server": {
+        "serverUrl": "https://<SERVER-HOST>.<REGION>.bl.run/mcp"
       }
     }
   }
@@ -176,22 +198,24 @@ You must provide your [Blaxel API key](../Security) in the `Authorization` heade
 
   ```yaml
   extensions:
-    blaxel:
+    my-mcp-server:
       enabled: true
       type: streamable_http
-      name: blaxel
-      description: Blaxel MCP
-      uri: https://run.blaxel.ai/<WORKSPACE_NAME_OR_ID>/functions/blaxel-search/mcp
-      envs: {}
-      env_keys: []
-      headers:
-        Authorization: Bearer <APIKEY>
-        X-Blaxel-Workspace: <OPTIONAL_WORKSPACE>
-      bundled: null
-      available_tools: []
+      name: my-mcp-server
+      uri: https://<SERVER-HOST>.<REGION>.bl.run/mcp
   ```
   </Tab>
 </Tabs>
+
+### Use an API key instead
+
+For headless use (scripts, CI, or clients that cannot open a browser), pass a [Blaxel API key](../Security/Access-tokens) in the headers. Add `X-Blaxel-Workspace` if you have access to several workspaces. For example, in Claude Code:
+
+```bash
+claude mcp add --transport http my-mcp-server https://<SERVER-HOST>.<REGION>.bl.run/mcp \
+  --header "X-Blaxel-Authorization: Bearer <API_KEY>" \
+  --header "X-Blaxel-Workspace: <WORKSPACE_NAME>"
+```
 
 ### Directly connect from your code
 

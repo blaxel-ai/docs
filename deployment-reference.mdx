@@ -1,5 +1,5 @@
 ---
-title: 'Deployment File Reference'
+title: 'blaxel.toml deployment configuration file reference'
 description: 'Complete reference for the blaxel.toml configuration file, including resource types, build settings, runtime options, environment variables, and volumes.'
 ---
 
@@ -16,22 +16,53 @@ The format of Blaxel's configuration file is described below.
 # defaults to the directory name
 # name = "my-resource"
 
-# public access to resource (only for resource type="agent")
+# registry image (optional, for resource type="sandbox")
+# use a pre-built image from a private registry instead of building from a Dockerfile
+# requires registry credentials in .docker/config.json or via bl push flags
+# image = "docker.io/myuser/my-sandbox:latest"
+
+# public access to resource (only valid for resource type="agent")
 # possible values: [true, false]
 # defaults to false
 # public = false
 
-# deployment region (optional, for resource type="agent" or resource type="function")
+# deployment region (optional, for resource type="agent", "function")
 # pins the resource to a specific region instead of global distribution
 # required when attaching volumes to an agent
 # region = "us-pdx-1"
 
 # build configuration (optional)
 # [build]
-# automatic image slimming
+# sandbox image slimming
+# after the Docker build, removes a fixed set of build-time paths
+# including package caches, docs, headers, and compilers such as make and gcc
+# set to false to keep those files in the running sandbox
 # possible values: [true, false]
 # defaults to true
 # slim = true
+
+# memory of the environment the image is built in (MB, optional)
+# not the memory of the deployed resource, see [runtime] below
+# memoryMb = 8192
+
+# disk attached to the build for its intermediate layers (MB, optional)
+# unset means the build runs in memory, set it for large images
+# volumeMb = 30000
+
+# region the image is built in (optional)
+# defaults to the platform's build region
+# region = "us-was-1"
+
+# Agent Drive used as a persistent layer cache (optional)
+# must be in the same workspace and in the build region above
+# Agent Drive is in private preview and only available in us-was-1
+# unset means every build starts without a cache
+# cacheDrive = "my-build-cache"
+
+# build-time variables (optional)
+# should be used for non-secret values only
+# [build.args]
+# MY_BUILD_VAR = "my-value"
 
 # entrypoint configuration (optional)
 # [entrypoint]
@@ -43,7 +74,7 @@ The format of Blaxel's configuration file is described below.
 
 # environment variables (optional)
 # [env]
-# key-value paris
+# key-value pairs
 # MY_VAR = "my-value"
 
 # runtime configuration (optional)
@@ -58,22 +89,31 @@ The format of Blaxel's configuration file is described below.
 # timeout = 900
 
 # maximum number of retries
-# maxRetries=0
+# maxRetries = 0
 
-# volumes (optional, for resource type="agent" and resource type="sandbox")
+# volumes (optional, for resource type="agent", "sandbox", "volume-template", "job")
 # attaches persistent storage to the resource
 # the resource must be pinned to the same region as the volume
 # [[volumes]]
 # volume name
 # name = "my-volume"
 
+# volume type (only for resource type="job")
+# possible values: ["ephemeral"]
+# type = "ephemeral"
+
 # volume mount path
+# for resource type="agent" and "sandbox", attaches persistent storage
+# for resource type="job", attaches ephemeral storage
 # mountPath = "/data"
 
-# volume templates directory (only for resource type="volume-template")
+# volume size in MB (only valid for resource type="job" and volume type="ephemeral")
+# sizeMb = 10240
+
+# volume templates directory (only valid for resource type="volume-template")
 # directory = "."
 
-# volume default size in MB (only for resource type="volume-template")
+# volume default size in MB (only valid for resource type="volume-template")
 # defaultSize = 1024
 
 # job trigger (optional)
@@ -82,16 +122,16 @@ The format of Blaxel's configuration file is described below.
 # id = "my-trigger"
 
 # trigger type
-# possible values: ["schedule", "http", "http-async"]
-# "schedule" trigger (only valid for resource type="job")
-# type = "schedule"
+# possible values: ["cron", "http", "http-async"]
+# "cron" trigger (only valid for resource type="job")
+# type = "cron"
 # "http" trigger (only valid for resource type="agent" and resource type="function")
 # type = "http"
 # "http-async" trigger (only valid for resource type="agent")
 # type = "http-async"
 
 # [[triggers.configuration]]
-# cron expression (only for trigger type="schedule")
+# cron expression (only for trigger type="cron")
 # schedule = "0 * * * *"
 
 # endpoint URL (only for trigger type="http" and trigger type="http-async")
@@ -104,3 +144,21 @@ The format of Blaxel's configuration file is described below.
 # callback URL (only for trigger type="http-async")
 # callbackUrl = "https://webhook.site/3955e30a-e4b6-4fa5-8a28-598ce0f53386"
 ```
+
+For sandbox images, see [image slimming](/Sandboxes/Templates#image-slimming) for the paths removed when `slim` is `true`.
+
+Learn more about the commands and resources this file configures.
+
+<CardGroup cols={3}>
+<Card title="bl deploy" icon="terminal" href="/cli-reference/commands/bl_deploy">
+Deploy a resource from its blaxel.toml.
+</Card>
+
+<Card title="Agent Drive" icon="hard-drive" href="/Agent-drive/Overview">
+Shared filesystems you can mount into sandboxes and use as a build cache.
+</Card>
+
+<Card title="Volumes" icon="database" href="/Volumes/Overview">
+Block storage attached to a single sandbox at creation.
+</Card>
+</CardGroup>

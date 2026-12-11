@@ -6,15 +6,19 @@ description: 'Step-by-step quickstart guide to install the Blaxel CLI, create a 
 
 ---
 
-Blaxel is a **perpetual sandbox platform built for AI agents**. Our computing platform lets you keep infinite, secure sandboxes on automatic standby while co-hosting your agents for near instant latency.
+import InstallBlaxel from '/snippets/install-blaxel.mdx';
+
+Blaxel is the **infrastructure for autonomous agents**. Our platform lets you keep infinite, secure sandboxes on automatic standby while co-hosting your agents and context for near instant latency.
 
 <Callout icon="lightbulb" color="#a3e0c5" iconType="solid">
 **Using Cursor, Claude Code, Codex, Goose, or another AI coding agent?**
 
-Install the [Blaxel Skill](./skills-mcp) to give your agent the ability to deploy AI agents, create sandboxes for code execution, host MCP servers, run batch jobs, and more...all using simple prompts, zero code required!
+The [Blaxel skills](./skills-mcp) give your agent the ability to deploy AI agents, create sandboxes for code execution, host MCP servers, run batch jobs, and more...all using simple prompts, zero code required!
+
+Installing Blaxel (step 1 below) sets them up for the coding agents on your machine, with the Blaxel MCP servers. If you already have the CLI, run:
 
 ```shell
-npx skills add blaxel-ai/agent-skills
+bl setup
 ```
 </Callout>
 
@@ -24,110 +28,15 @@ Welcome there! 👋 Make sure you have created an account on Blaxel (here → [h
 
 <Steps>
 
-<Step title="Install Blaxel CLI">
+<Step title="Install Blaxel">
 
-<AccordionGroup>
-
-<Accordion title="Install on Mac" icon="apple">
-
-<Warning>To install Blaxel CLI, you must use [Homebrew](https://brew.sh/): make sure it is installed on your machine. We are currently in the process of supporting additional installers. Check out the cURL method down below for general installation.</Warning>
-
-Install Blaxel CLI by running the two following commands successively in a terminal:
-
-```shell
-
-brew tap blaxel-ai/blaxel
-
-```
-
-```shell
-
-brew install blaxel
-
-```
-
-</Accordion>
-
-<Accordion title="Install on Linux" icon="linux">
-
-Install Blaxel CLI by running the following command in a terminal (non-sudo alternatives below):
-
-```shell
-curl -fsSL \
-https://raw.githubusercontent.com/blaxel-ai/toolkit/main/install.sh \
-| BINDIR=/usr/local/bin sudo -E sh
-```
-
-If you need a non-sudo alternative (**it will ask you questions to configure**):
-
-```shell
-curl -fsSL \
-https://raw.githubusercontent.com/blaxel-ai/toolkit/main/install.sh \
-| sh
-```
-
-If you need to install a specific version (e.g. v0.1.21):
-
-```shell
-curl -fsSL \
-https://raw.githubusercontent.com/blaxel-ai/toolkit/main/install.sh \
-| VERSION=v0.1.21 sh
-```
-
-</Accordion>
-
-<Accordion title="Install with cURL" icon="code">
-
-Install Blaxel CLI by running the following command in a terminal (non-sudo alternatives below):
-
-```shell
-curl -fsSL \
-https://raw.githubusercontent.com/blaxel-ai/toolkit/main/install.sh \
-| BINDIR=/usr/local/bin sudo -E sh
-```
-
-If you need a non-sudo alternative (**it will ask you questions to configure**):
-
-```shell
-curl -fsSL \
-https://raw.githubusercontent.com/blaxel-ai/toolkit/main/install.sh \
-| sh
-```
-
-If you need to install a specific version (e.g. v0.1.21):
-
-```shell
-curl -fsSL \
-https://raw.githubusercontent.com/blaxel-ai/toolkit/main/install.sh \
-| VERSION=v0.1.21 sh
-```
-
-</Accordion>
-
-<Accordion title="Install on Windows" icon="windows">
-
-For the most reliable solution, we recommend adapting the aforementioned Linux commands by using Windows Subsystem for Linux.
-
-
-
-First install WSL (Windows Subsystem for Linux) if not already installed. This can be done by:
-
-- Opening PowerShell as Administrator
-- Running: `wsl --install -d Ubuntu-20.04`
-- Restarting the computer
-- From the Microsoft Store, install the Ubuntu app
-- Run the command line using the aforementioned Linux installation process. Make sure to install using **sudo**.
-
-</Accordion>
-
-</AccordionGroup>
+<InstallBlaxel />
 
 </Step>
 
 <Step title="Login">
 
-<Accordion title="Login to Blaxel via the CLI.">
-Open a terminal and login to Blaxel using this command:
+The installer logs you in. To log in again or to another workspace, open a terminal and run:
 
 ```bash
 bl login
@@ -154,7 +63,6 @@ export BL_API_KEY=my-api-key
 When developing locally, you can also **log in to your workspace with Blaxel CLI** (as shown above). This allows you to run Blaxel SDK functions that will automatically connect to your workspace without additional setup. When you deploy on Blaxel, authentication is handled automatically — no environment variables needed.
 
 </Accordion>
-</Accordion>
 
 </Step>
 
@@ -162,7 +70,7 @@ When developing locally, you can also **log in to your workspace with Blaxel CLI
 
 Blaxel is the ultimate toolkit for AI agent builders. Our flagship product is the **sandbox**, although we also offer other services for the rest of your agentic workloads on our infrastructure.
 
-Sandboxes are secure, instant-launching compute environments that you can use for running AI code. Blaxel lets you keeps sandboxes on automatic standby with optimized agent hosting for near instant latency.
+Sandboxes are secure, instant-launching compute environments that you can use for running AI code. Blaxel lets you keep sandboxes on automatic standby with optimized agent hosting for near instant latency.
 
 With Blaxel sandboxes, you get:
 
@@ -177,12 +85,16 @@ Sandboxes can be created programmatically using Blaxel SDK. Install the SDK:
 
 ```shell Python (pip)
 
+python3 -m venv .venv
+source .venv/bin/activate
 pip install blaxel
 
 ```
 
 ```shell Python (uv)
 
+uv venv
+source .venv/bin/activate
 uv pip install blaxel
 
 ```
@@ -212,6 +124,10 @@ bun add @blaxel/core
 ```
 
 </CodeGroup>
+
+<Note>
+On Debian and Ubuntu, install the venv module first: `sudo apt install python3-venv`.
+</Note>
 
 Create your first sandbox:
 
@@ -382,7 +298,7 @@ To **push to Blaxel**, run the following command. Blaxel will handle the build a
 bl deploy
 ```
 
-Your workload is made available as a **serverless auto scalable** **global endpoint**  🌎 .
+Your workload is made available as a **serverless auto scalable** **global endpoint** 🌎.
 
 </Step>
 
@@ -398,7 +314,7 @@ Run an inference from a terminal with the following command:
 bl chat <<AGENT-NAME>>
 ```
 
-This gives you a chat-like interface where you can interact with your agent. To use this when serving locally, just add option `--local` .
+This gives you a chat-like interface where you can interact with your agent. To use this when serving locally, just add option `--local`.
 
 Alternatively, **just call the** [global endpoint](Agents/Query-agents).
 
@@ -468,6 +384,6 @@ Complete guide for deploying AI agents on Blaxel.
 Complete guide for managing deployment and routing policies on the Global Agentics Network.
 </Card>
 
-## Any question?
+## Questions?
 
-Although we designed this documentation to be as comprehensive as possible, you are welcome to contact [support@blaxel.ai](mailto:support@blaxel.ai) or the community on [Discord](https://discord.gg/zFcGj77VQx) with any questions or feedback you have.
+Although we designed this documentation to be as comprehensive as possible, you are welcome to contact [support@blaxel.ai](mailto:support@blaxel.ai) or the community on [Discord](https://discord.gg/CsWKUZUHFQ) with any questions or feedback you have.

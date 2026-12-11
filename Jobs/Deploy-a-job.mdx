@@ -1,23 +1,32 @@
 ---
 title: "Deploy jobs"
-description: "Deploy your batch jobs on Blaxel as serverless autoscalable endpoints."
+description: "Deploy batch jobs on Blaxel as serverless, autoscalable workloads using the CLI, GitHub integration, or Dockerfile-based deployments."
 ---
 
 This guide assumes you have developed a job locally.
 
 The [Blaxel SDK](../sdk-reference/introduction) allows you to connect to and orchestrate other resources (such as model APIs, tool servers, multi-agents) during development, and ensures telemetry, secure connections to third-party systems or private networks, smart global placement of workflows, and much more when jobs are deployed.
 
-<Accordion title="Set up authentication to Blaxel">
-  The Blaxel SDK authenticates with your workspace using credentials from these sources, in priority order:
+<Accordion title="Learn more about authentication on Blaxel">
 
-  1. when running on Blaxel, authentication is handled automatically
-  2. variables in your `.env` file (`BL_WORKSPACE` and `BL_API_KEY`, or see [this page](../Agents/Variables-and-secrets) for other authentication options).
-  3. environment variables from your machine
-  4. configuration file created locally when you log in through [Blaxel CLI](../cli-reference/introduction) (or deploy on Blaxel)
+The Blaxel SDK requires two environment variables to authenticate:
 
-  When developing locally, the recommended method is to just **log in to your workspace with Blaxel CLI.** This allows you to run Blaxel SDK functions that will automatically connect to your workspace without additional setup. When you deploy on Blaxel, this connection persists automatically.
+| Variable | Description |
+|---|---|
+| `BL_WORKSPACE` | Your Blaxel workspace name |
+| `BL_API_KEY` | Your Blaxel API key |
 
-  When running Blaxel SDK from a remote server that is not Blaxel-hosted, we recommend using environment variables as described in the third option above.
+You can create an API key from the [Blaxel console](https://app.blaxel.ai/profile/security). Your workspace name is visible in the URL when you log in to the console (e.g. `app.blaxel.ai/{workspace}`).
+
+Set them as environment variables or add them to a `.env` file at the root of your project:
+
+```bash
+export BL_WORKSPACE=my-workspace
+export BL_API_KEY=my-api-key
+```
+
+When developing locally, you can also **log in to your workspace with Blaxel CLI** (as shown above). This allows you to run Blaxel SDK functions that will automatically connect to your workspace without additional setup. When you deploy on Blaxel, authentication is handled automatically — no environment variables needed.
+
 </Accordion>
 
 ## Deploy on production
@@ -30,7 +39,7 @@ Run the following command to build and deploy a local job on Blaxel:
 bl deploy
 ```
 
-You can alternatively use `bl push` to build and push the job container image to the Blaxel registry without creating or updating the deployment. This is useful for preparing images in advance.
+You can alternatively use `bl push` to build and push the job container image to the Blaxel registry. `bl push` only publishes the image; it does not create a new sandbox deployment, update existing deployments, or restart running processes. This is useful for preparing images in advance.
 
 
 ## Run a job
@@ -229,6 +238,49 @@ The **Blaxel Console** \> **Dashboard** displays detailed job metrics, including
 
 ![image](./Overview/job-metrics.webp)
 
+## List jobs
+
+To retrieve all jobs in your workspace, use the Management API list endpoint with pagination.
+
+<Note>
+  Pagination is recommended for list operations because retrieving all available resources in a single request is slow and resource-intensive, and therefore does not scale well.
+</Note>
+
+Request the first page:
+
+```bash
+curl 'https://api.blaxel.ai/v0/jobs?limit=50' \
+  -H 'X-Blaxel-Authorization: Bearer YOUR-API-KEY' \
+  -H 'Blaxel-Version: 2026-04-28'
+```
+
+The response includes a `data` array and a `meta` object:
+
+```json
+{
+  "data": [ ... ],
+  "meta": {
+    "hasMore": true,
+    "nextCursor": "...",
+    "total": 47
+  }
+}
+```
+
+Pass `meta.nextCursor` as `cursor` on the next request and repeat until `meta.hasMore` is `false`:
+
+```bash
+curl 'https://api.blaxel.ai/v0/jobs?limit=50&cursor=NEXT_CURSOR' \
+  -H 'X-Blaxel-Authorization: Bearer YOUR-API-KEY' \
+  -H 'Blaxel-Version: 2026-04-28'
+```
+
+<Tip>
+  For accounts with multiple workspaces, specify the workspace as an additional request parameter, such as `?workspace=WORKSPACE_NAME&...`, or via an additional `X-Blaxel-Workspace: WORKSPACE_NAME` header in the request.
+</Tip>
+
+For more information, refer to the [API reference documentation](/api-reference/introduction#pagination).
+
 ## Deploy with a Dockerfile
 
 While Blaxel uses predefined, optimized container images to build and deploy your code, you can also deploy your workload using your own [Dockerfile](https://docs.docker.com/reference/dockerfile/).
@@ -243,6 +295,10 @@ Using a custom Dockerfile allows for [deploying multiple jobs from the same repo
 
 <Card title="Deploy multiple resources with shared files" icon="folder-tree" href="/Jobs/Deploy-multiple-jobs">
   Deploy multiple jobs with shared context from a single repository.
+</Card>
+
+<Card title="Deploy multiple jobs from a single image" icon="image" href="/Jobs/Deploy-shared-image">
+  Reuse a job image across multiple job definitions.
 </Card>
 
 ## Template directory reference
@@ -290,10 +346,10 @@ Here the most notable imports are the scripts. They are used for the `bl serve` 
 }
 ```
 
-Depending of what you do, all of the `scripts` are not required. With TypeScript, all 4 of them are used.
+Depending on what you do, all of the `scripts` are not required. With TypeScript, all 4 of them are used.
 
 - `start` : start the job locally through the TypeScript command, to avoid having to build the project when developing.
-- `prod` : start the job remotely from the dist folder, the project needs to be have been built before.
+- `prod` : start the job remotely from the dist folder, the project needs to have been built before.
 - `build` : build the project. It is done automatically when deploying.
 
 The remaining fields in package.json follow standard JavaScript/TypeScript project conventions. Feel free to add any dependencies you need, but keep in mind that devDependencies are only used during the build process and are removed afterwards.
@@ -332,12 +388,20 @@ tasks = [
 ```
 
 - `name`, `workspace`, and `type` fields are optional and serve as default values. Any bl command run in the folder will use these defaults rather than prompting you for input.
-- `policies` fields is also optional. It allow you to specify a Blaxel [policy](../Model-Governance/Policies) to customize the deployment. For example, deploy it only in a specific region of the world.
+- `policies` field is also optional. It allows you to specify a Blaxel [policy](../Model-Governance/Policies) to customize the deployment. For example, deploy it only in a specific region of the world.
 - `[env]` section defines environment variables that the job can access via the SDK. Note that these are NOT secrets.
-- `[runtime]` section allows to override job execution parameters: maximum number of concurrent tasks, maximum number of retries for each task, timeout (in s), or memory (in MB) to allocate.
-- `[tasks]` sections allows to specify
-- `[[triggers]]`  and `[triggers.configuration]` sections defines ways to schedule job executions.
+- `[runtime]` section lets you override job execution parameters: maximum number of concurrent tasks, maximum number of retries for each task, timeout (in s), or memory (in MB) to allocate.
+- `[tasks]` sections let you specify
+- `[[triggers]]` and `[triggers.configuration]` sections define ways to schedule job executions.
     - `type = "cron"` lets you create a cron schedule for the job to run periodically. The job will be executed without any argument by default. You can override this by passing:
-        - `tasks = [{my_arg="my_value"}]` containing a list of task to execute at each occurence of the cron (default value is one task, without arguments)
+        - `tasks = [{my_arg="my_value"}]` containing a list of tasks to execute at each occurrence of the cron (default value is one task, without arguments)
 
 A private HTTP endpoint to launch job executions is always available by default, even if you don't define a trigger in this file. You can launch a job execution by sending a POST request with the correct job and workspace arguments to `https://api.blaxel.ai/v0/jobs/my-job/executions?workspace=my-workspace`.
+
+## Ephemeral volumes
+
+Ephemeral volumes are temporary disk-backed storage attached to a job at startup and automatically destroyed when the job completes. Ephemeral volumes have separate quotas from persistent volumes. Limits depend on your plan.
+
+<Note>
+  Ephemeral volumes are only available for jobs. Sandboxes and agents should use persistent volumes instead.
+</Note>

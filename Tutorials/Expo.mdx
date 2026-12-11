@@ -1,6 +1,6 @@
 ---
 title: 'Run Expo in a sandbox'
-description: 'Configure an Expo application to run in a Blaxel sandbox'
+description: 'Run an Expo (React Native / Web) application inside a Blaxel sandbox and expose it securely through preview URLs with step-by-step setup.'
 ---
 
 This tutorial explains how to run an Expo (React Native / Web) application inside a Blaxel sandbox and expose it securely using sandbox preview URLs.
@@ -104,9 +104,6 @@ const sandbox = await SandboxInstance.createIfNotExists({
   },
   image: "expo-template:latest",
   memory: 8096,
-  ports: [
-    { name: "preview", target: 8081, protocol: "HTTP" },
-  ],
 });
 ```
 
@@ -260,7 +257,7 @@ logStream.close();
 
 ## Access the Expo application
 
-Once everything is running, the Expo application will be available at `https://<PREVIEW-URL>?bl_preview_token=<TOKEN>`
+Once everything is running, the Expo application will be available at `https://<PREVIEW-URL>?bl_preview_token=<TOKEN>`.
 
 ## Complete example
 
@@ -377,9 +374,6 @@ async function main() {
       },
       image: "expo-template:latest",
       memory: 8096,
-      ports: [
-        { name: "preview", target: 8081, protocol: "HTTP" },
-      ]
     });
 
     // Create preview

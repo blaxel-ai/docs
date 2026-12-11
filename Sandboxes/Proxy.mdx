@@ -1,77 +1,25 @@
 ---
-title: "Proxy & network"
-description: "Route outbound sandbox traffic through Blaxel's platform proxy with MITM header/body injection and secrets, and configure domain firewalls."
+title: "Proxy"
+description: "Route outbound sandbox traffic through Blaxel's proxy with MITM header and body injection, inject secrets, and configure per-domain firewalls."
 tag: "public preview"
 ---
 
 <Note>
-  This feature is currently in public preview. During the preview, the proxy and network features are only available in the `us-was-1` region.
+  This feature is currently in public preview and is not recommended for production use.
 </Note>
 
-The Blaxel SDK supports two network features when creating sandboxes: **proxy routing** (MITM header/body injection with secrets) and **domain filtering** (allowlist/denylist firewalls).
+<span id="proxy-routing"></span>
+<span id="domain-filtering-firewall"></span>
 
-## Quick start
+The Blaxel SDK supports two network features when creating sandboxes:
 
-<CodeGroup>
+- **[Proxy routing with secrets injection](./Proxy-secrets-injection)** - the Blaxel proxy performs man-in-the-middle (MITM) interception on outbound HTTPS traffic and injects headers, body fields, and secrets server-side.
+- **[Domain filtering](./Proxy-domains)** - the Blaxel proxy controls which external domains the sandbox can reach.
 
-```typescript TypeScript
-import { SandboxInstance } from "@blaxel/core";
-
-const sandbox = await SandboxInstance.create({
-  name: "my-sandbox",
-  image: "blaxel/base-image:latest",
-  region: "us-was-1",
-  network: {
-    proxy: {
-      routing: [
-        {
-          destinations: ["api.stripe.com"],
-          headers: {
-            "Authorization": "Bearer {{SECRET:stripe-key}}",
-            "Stripe-Version": "2024-12-18.acacia",
-          },
-          secrets: {
-            "stripe-key": "sk_live_...",
-          },
-        },
-      ],
-    },
-  },
-});
-```
-
-```python Python
-from blaxel.core.sandbox import SandboxInstance
-
-sandbox = await SandboxInstance.create({
-    "name": "my-sandbox",
-    "image": "blaxel/base-image:latest",
-    "region": "us-was-1",
-    "network": {
-        "proxy": {
-            "routing": [
-                {
-                    "destinations": ["api.stripe.com"],
-                    "headers": {
-                        "Authorization": "Bearer {{SECRET:stripe-key}}",
-                        "Stripe-Version": "2024-12-18.acacia",
-                    },
-                    "secrets": {
-                        "stripe-key": "sk_live_...",
-                    },
-                },
-            ],
-        },
-    },
-})
-```
-
-</CodeGroup>
-
-Code inside the sandbox calls `api.stripe.com` normally — the proxy intercepts the request, injects the `Authorization` and `Stripe-Version` headers with the resolved secret, and forwards it. The sandbox never sees the raw API key.
+Proxy and network configuration can be updated after creation: you can rotate secrets, add or remove routing rules, and change the domain allowlist or denylist on a running sandbox.
 
 <Warning>
-  Proxy and network configuration is set at sandbox creation time and **cannot be updated after the sandbox has been created**. To change the configuration (e.g. rotate a secret, add a new routing rule, or update the allowlist), you must create a new sandbox. Support for in-place updates is coming soon.
+  You cannot enable the proxy on a sandbox that was created without it, or fully disable the proxy on a sandbox that was created with it. Enabling or disabling the proxy requires a new sandbox. If you remove all routing rules and domain filters from an existing proxy-enabled sandbox, the proxy remains active transparently — traffic continues to flow through it without any secret injection or domain blocking.
 </Warning>
 
 ## How it works
@@ -85,7 +33,7 @@ When a sandbox is created with a proxy config, Blaxel:
 5. Injects configured headers and body fields, resolving `{{SECRET:name}}` placeholders server-side
 6. Adds an `X-Blaxel-Request-Id` header to every proxied request for tracing
 
-Standard HTTP clients work transparently: `curl`, `wget`, `git`, `pip`, `npm`, Node.js `https`, Python `requests`, etc.
+Most HTTP clients work transparently because they read the injected `HTTP_PROXY`, `HTTPS_PROXY`, and `SSL_CERT_FILE` environment variables — `curl`, `pip`, `npm`, `git`, Python `requests`, and Python `httpx` all work out of the box. Lower-level libraries that don't follow these conventions (for example, calling `urllib3` directly) need to be pointed at the proxy explicitly.
 
 <Note>
 Localhost (`127.0.0.1`), private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), `169.254.169.254`, `.local`, and `.internal` are always bypassed automatically.
@@ -139,13 +87,24 @@ sandbox = await SandboxInstance.create({
 
 </CodeGroup>
 
+<Warning>
+  Adding a proxy config to a sandbox enforces the proxy on **all** outbound requests. If some requests should not go through it, use [proxy bypass](./Proxy-secrets-injection#proxy-bypass).
+</Warning>
+
 ### `SandboxNetwork`
 
 | Field | Type | Description |
 |---|---|---|
 | `allowedDomains` | `string[]` / `list[str]` | Allowlist — only these domains are reachable. Supports wildcards (`*.s3.amazonaws.com`). |
-| `forbiddenDomains` | `string[]` / `list[str]` | Denylist — all domains except these are reachable. Supports wildcards. If both are set, `forbiddenDomains` takes precedence. |
+| `forbiddenDomains` | `string[]` / `list[str]` | Denylist — all domains except these are reachable. Supports wildcards. If a request matches both lists, `forbiddenDomains` takes precedence and the request is blocked. |
+| `firewall` | `FirewallConfig` | Network-level lockdown that forces sandbox egress through the proxy. See [domain filter enforcement](./Proxy-domains#domain-filter-enforcement). |
 | `proxy` | `ProxyConfig` | Proxy routing and bypass configuration. |
+
+### `FirewallConfig`
+
+| Field | Type | Description |
+|---|---|---|
+| `rulesets` | `string[]` / `list[str]` | Lockdown rulesets to apply. Set to `["proxy"]` to force all sandbox outbound traffic through the Blaxel proxy, even for tools that ignore `HTTP_PROXY`/`HTTPS_PROXY`. Can only be set at sandbox creation. |
 
 ### `ProxyConfig`
 
@@ -163,434 +122,199 @@ sandbox = await SandboxInstance.create({
 | `body` | `Record<string, string>` / `dict` | JSON body fields injected into matching requests. Values may contain `{{SECRET:name}}` references. |
 | `secrets` | `Record<string, string>` / `dict` | Named secret values for this rule. Referenced via `{{SECRET:name}}` in headers and body. Write-only — never returned in API responses. Stored encrypted at rest. |
 
-## Proxy routing
+## Region availability
 
-### Header injection with secrets
-
-<CodeGroup>
-
-```typescript TypeScript
-await SandboxInstance.create({
-  name: "api-sandbox",
-  image: "blaxel/base-image:latest",
-  region: "us-was-1",
-  network: {
-    proxy: {
-      routing: [
-        {
-          destinations: ["api.openai.com"],
-          headers: {
-            "Authorization": "Bearer {{SECRET:openai-key}}",
-            "OpenAI-Organization": "org-abc123",
-          },
-          secrets: {
-            "openai-key": "sk-proj-...",
-          },
-        },
-      ],
-    },
-  },
-});
-```
-
-```python Python
-await SandboxInstance.create({
-    "name": "api-sandbox",
-    "image": "blaxel/base-image:latest",
-    "region": "us-was-1",
-    "network": {
-        "proxy": {
-            "routing": [
-                {
-                    "destinations": ["api.openai.com"],
-                    "headers": {
-                        "Authorization": "Bearer {{SECRET:openai-key}}",
-                        "OpenAI-Organization": "org-abc123",
-                    },
-                    "secrets": {
-                        "openai-key": "sk-proj-...",
-                    },
-                },
-            ],
-        },
-    },
-})
-```
-
-</CodeGroup>
-
-### Body injection (POST requests)
+Proxy availability is region-dependent. The `Region` type includes a `proxyAvailable` boolean field. Check region support before relying on proxy features:
 
 <CodeGroup>
 
 ```typescript TypeScript
-await SandboxInstance.create({
-  name: "body-injection",
-  network: {
-    proxy: {
-      routing: [
-        {
-          destinations: ["api.stripe.com"],
-          headers: {
-            "Authorization": "Bearer {{SECRET:stripe-key}}",
-          },
-          body: {
-            "api_key": "{{SECRET:stripe-key}}",
-          },
-          secrets: {
-            "stripe-key": "sk_live_...",
-          },
-        },
-      ],
-    },
-  },
-});
+import { listRegions } from "@blaxel/core";
+
+const { data: regions } = await listRegions({ throwOnError: true });
+for (const r of regions) {
+  console.log(`${r.name}: proxy=${r.proxyAvailable}`);
+}
 ```
 
 ```python Python
-await SandboxInstance.create({
-    "name": "body-injection",
-    "network": {
-        "proxy": {
-            "routing": [
-                {
-                    "destinations": ["api.stripe.com"],
-                    "headers": {
-                        "Authorization": "Bearer {{SECRET:stripe-key}}",
-                    },
-                    "body": {
-                        "api_key": "{{SECRET:stripe-key}}",
-                    },
-                    "secrets": {
-                        "stripe-key": "sk_live_...",
-                    },
-                },
-            ],
-        },
-    },
-})
+from blaxel.core import listRegions
+
+result = await listRegions()
+for r in result.data:
+    print(f"{r.name}: proxy={r.proxy_available}")
 ```
 
 </CodeGroup>
 
-The proxy merges body fields into outbound POST/PUT/PATCH JSON payloads. User-sent fields are preserved; injected fields are added alongside them.
+## Environment variables set inside the sandbox
 
-### Multiple routing rules
+When proxy is configured, the sandbox automatically has:
 
-<CodeGroup>
+| Variable | Purpose |
+|---|---|
+| `HTTP_PROXY` | Proxy URL for HTTP traffic |
+| `HTTPS_PROXY` | Proxy URL for HTTPS traffic |
+| `NO_PROXY` | Comma-separated bypass list (always includes localhost, private ranges) |
+| `NODE_EXTRA_CA_CERTS` | Path to CA cert for Node.js TLS verification |
+| `SSL_CERT_FILE` | Path to CA cert for other TLS clients (`curl`, Python, etc.) |
 
-```typescript TypeScript
-await SandboxInstance.create({
-  name: "multi-route",
-  network: {
-    proxy: {
-      routing: [
-        {
-          destinations: ["api.stripe.com"],
-          headers: { "Authorization": "Bearer {{SECRET:stripe-key}}" },
-          secrets: { "stripe-key": "sk_live_..." },
-        },
-        {
-          destinations: ["api.openai.com"],
-          headers: { "Authorization": "Bearer {{SECRET:openai-key}}" },
-          secrets: { "openai-key": "sk-proj-..." },
-        },
-      ],
-      bypass: ["*.s3.amazonaws.com"],
-    },
-  },
-});
+## CLI tool compatibility
+
+When proxy is enabled, common CLI tools and high-level clients work transparently inside the sandbox with no extra configuration:
+
+| Tool | Protocol | Notes |
+|---|---|---|
+| `curl` | HTTPS | Automatic via `HTTPS_PROXY` env var |
+| `git` | HTTPS | May need `GIT_SSL_CAINFO=$SSL_CERT_FILE` for some operations |
+| `pip` / `pip3` | HTTPS | Automatic |
+| `npm` / `npx` | HTTPS | Automatic |
+| Python `requests` | HTTPS | Automatic via env vars |
+| Python `httpx` | HTTPS | Automatic via env vars |
+
+Python's stdlib `urllib.request` is not recommended with the proxy. Prefer `requests` or `httpx`, or configure `urllib3.ProxyManager` directly if you need lower-level control:
+
+```python
+import os
+import urllib.parse
+import urllib3
+
+proxy_url = os.environ["HTTPS_PROXY"]
+_parsed = urllib.parse.urlsplit(proxy_url)
+_userinfo = _parsed.netloc.rsplit("@", 1)
+proxy_kwargs = {}
+if len(_userinfo) == 2:
+    proxy_auth = urllib.parse.unquote(_userinfo[0])
+    proxy_kwargs["proxy_headers"] = urllib3.make_headers(proxy_basic_auth=proxy_auth)
+http = urllib3.ProxyManager(
+    proxy_url,
+    **proxy_kwargs,
+    cert_reqs="CERT_REQUIRED",
+    ca_certs=os.environ.get("SSL_CERT_FILE"),
+)
+resp = http.request(
+    "GET",
+    "https://api.stripe.com/v1/charges"
+)
+print(resp.status, resp.data.decode())
 ```
 
-```python Python
-await SandboxInstance.create({
-    "name": "multi-route",
-    "network": {
-        "proxy": {
-            "routing": [
-                {
-                    "destinations": ["api.stripe.com"],
-                    "headers": {"Authorization": "Bearer {{SECRET:stripe-key}}"},
-                    "secrets": {"stripe-key": "sk_live_..."},
-                },
-                {
-                    "destinations": ["api.openai.com"],
-                    "headers": {"Authorization": "Bearer {{SECRET:openai-key}}"},
-                    "secrets": {"openai-key": "sk-proj-..."},
-                },
-            ],
-            "bypass": ["*.s3.amazonaws.com"],
-        },
-    },
-})
-```
+## Behavior details
 
-</CodeGroup>
+- **Wildcard matching**: `*.example.com` matches `sub.example.com` and `a.b.example.com` but not `example.com` itself
+- **No cross-route leakage**: Headers/secrets from one routing rule are never applied to requests matching a different rule
+- **User headers preserved**: The proxy adds injected headers alongside any headers the sandbox code sends — it does not overwrite user-sent headers
+- **Body merge**: Injected body fields are merged into JSON request bodies up to 1 MB. User-sent fields take precedence on key collisions. Requests over 1 MB, requests without a known `Content-Length` (e.g. chunked uploads), and streaming RPCs are forwarded unchanged — use header injection for credentials in those cases
+- **Tracing**: Every proxied request gets an `X-Blaxel-Request-Id` header for observability
+- **Local traffic**: Requests to `localhost` / `127.0.0.1` are never routed through the proxy
 
-Secrets are scoped per rule — the Stripe key is never injected into OpenAI requests and vice versa.
+### HTTP/2 and gRPC
 
-### Global catch-all rule
+The proxy supports HTTP/2 and gRPC. Clients that previously required HTTP/1.1 workarounds now work without any flags or downgrades:
 
-<CodeGroup>
+- gRPC SDKs in Go, Python (`grpcio`), and Node (`@grpc/grpc-js`)
+- `curl --http2`
+- Go `net/http` (HTTP/2 is the default)
 
-```typescript TypeScript
-await SandboxInstance.create({
-  name: "global-auth",
-  network: {
-    proxy: {
-      routing: [
-        {
-          destinations: ["*"],
-          headers: {
-            "X-Global-Auth": "Bearer {{SECRET:global-key}}",
-          },
-          secrets: {
-            "global-key": "token-xyz",
-          },
-        },
-      ],
-    },
-  },
-});
-```
+All four gRPC RPC styles — unary, server-streaming, client-streaming, and bidirectional — flow through, and gRPC trailers (`grpc-status`, `grpc-message`) are preserved end-to-end.
 
-```python Python
-await SandboxInstance.create({
-    "name": "global-auth",
-    "network": {
-        "proxy": {
-            "routing": [
-                {
-                    "destinations": ["*"],
-                    "headers": {"X-Global-Auth": "Bearer {{SECRET:global-key}}"},
-                    "secrets": {"global-key": "token-xyz"},
-                },
-            ],
-        },
-    },
-})
-```
+A few things to keep in mind:
 
-</CodeGroup>
+- **Header injection works on every request**, including streaming RPCs.
+- **Body injection is skipped on streaming requests** (gRPC streams, chunked uploads). Use header injection to attach credentials on streaming workloads — see the body injection limits in [Behavior details](#behavior-details).
 
-The `["*"]` destination matches all proxied traffic.
+## Update proxy configuration
 
-### Proxy bypass
-
-Domains listed in `bypass` skip the proxy tunnel entirely (direct connection):
-
-<CodeGroup>
-
-```typescript TypeScript
-await SandboxInstance.create({
-  name: "bypass-only",
-  network: {
-    proxy: {
-      bypass: ["*.s3.amazonaws.com", "169.254.169.254"],
-    },
-  },
-});
-```
-
-```python Python
-await SandboxInstance.create({
-    "name": "bypass-only",
-    "network": {
-        "proxy": {
-            "bypass": ["*.s3.amazonaws.com", "169.254.169.254"],
-        },
-    },
-})
-```
-
-</CodeGroup>
-
-S3 and metadata endpoint traffic goes direct, everything else routes through the proxy.
-
-## Domain filtering (firewall)
-
-Restrict which external domains the sandbox can reach. Domain filtering and proxy routing are **independent configurations** — you do not need to duplicate domains across both. A domain can appear in the allowlist without having a proxy routing rule, and vice versa.
-
-<Warning>
-  Domain filtering relies on the sandbox's tools and libraries respecting the standard proxy environment variables (`HTTP_PROXY`, `HTTPS_PROXY`). Traffic from tools that ignore these variables will not be filtered. Routing-level enforcement is planned for a future release.
-</Warning>
-
-### Allowlist
-
-Only the listed domains are reachable:
-
-<CodeGroup>
-
-```typescript TypeScript
-await SandboxInstance.create({
-  name: "restricted-sandbox",
-  image: "blaxel/base-image:latest",
-  region: "us-was-1",
-  network: {
-    allowedDomains: ["api.stripe.com", "api.openai.com", "*.s3.amazonaws.com"],
-    proxy: { routing: [] },
-  },
-});
-```
-
-```python Python
-await SandboxInstance.create({
-    "name": "restricted-sandbox",
-    "image": "blaxel/base-image:latest",
-    "region": "us-was-1",
-    "network": {
-        "allowedDomains": ["api.stripe.com", "api.openai.com", "*.s3.amazonaws.com"],
-        "proxy": {"routing": []},
-    },
-})
-```
-
-</CodeGroup>
-
-### Denylist
-
-All domains except the listed ones are reachable:
-
-<CodeGroup>
-
-```typescript TypeScript
-await SandboxInstance.create({
-  name: "denylist-sandbox",
-  image: "blaxel/base-image:latest",
-  region: "us-was-1",
-  network: {
-    forbiddenDomains: ["*.malware.com", "evil.example.org"],
-    proxy: { routing: [] },
-  },
-});
-```
-
-```python Python
-await SandboxInstance.create({
-    "name": "denylist-sandbox",
-    "image": "blaxel/base-image:latest",
-    "region": "us-was-1",
-    "network": {
-        "forbiddenDomains": ["*.malware.com", "evil.example.org"],
-        "proxy": {"routing": []},
-    },
-})
-```
-
-</CodeGroup>
-
-<Note>
-When both `allowedDomains` and `forbiddenDomains` are set, `forbiddenDomains` takes precedence: a domain that appears in both lists will be blocked.
-</Note>
-
-### Firewall + proxy combined
-
-Firewall rules and proxy routing compose naturally:
-
-<CodeGroup>
-
-```typescript TypeScript
-await SandboxInstance.create({
-  name: "locked-down",
-  network: {
-    allowedDomains: ["api.stripe.com", "api.openai.com"],
-    proxy: {
-      routing: [
-        {
-          destinations: ["api.stripe.com"],
-          headers: { "Authorization": "Bearer {{SECRET:stripe-key}}" },
-          secrets: { "stripe-key": "sk_live_..." },
-        },
-      ],
-    },
-  },
-});
-```
-
-```python Python
-await SandboxInstance.create({
-    "name": "locked-down",
-    "network": {
-        "allowedDomains": ["api.stripe.com", "api.openai.com"],
-        "proxy": {
-            "routing": [
-                {
-                    "destinations": ["api.stripe.com"],
-                    "headers": {"Authorization": "Bearer {{SECRET:stripe-key}}"},
-                    "secrets": {"stripe-key": "sk_live_..."},
-                },
-            ],
-        },
-    },
-})
-```
-
-</CodeGroup>
-
-Only `api.stripe.com` and `api.openai.com` are reachable. The proxy injects credentials for Stripe requests; OpenAI requests go through unmodified.
-
-## Secret interpolation
-
-Secrets are referenced in headers and body values using the `{{SECRET:name}}` syntax:
-
-```text
-"Authorization": "Bearer {{SECRET:api-token}}"          → "Bearer tok_live_abc123"
-"X-Multi":       "{{SECRET:part-a}}-{{SECRET:part-b}}"  → "ALPHA-BETA"
-"X-Plain":       "no-secret-here"                        → "no-secret-here" (unchanged)
-```
-
-- Multiple `{{SECRET:...}}` placeholders can appear in a single value
-- Secrets are resolved server-side by the proxy — the sandbox runtime never sees raw secret values
-- Secrets are write-only: the `secrets` field is stripped from API responses
-- Secrets are scoped per routing rule: a secret defined on route A cannot be resolved by route B
-- User code inside the sandbox can also send `{{SECRET:name}}` in its own request headers or body — the proxy will resolve them if the secret exists on the matching route
-
-## Reading proxy config from an existing sandbox
-
-After creation or retrieval, network config is available as typed model attributes:
+You can update proxy routing rules, secrets, domain filters, and bypass lists on a running sandbox using the SDK's `updateNetwork` method. This fetches the current sandbox, merges the new network config, and applies the update in one call:
 
 <CodeGroup>
 
 ```typescript TypeScript
 import { SandboxInstance } from "@blaxel/core";
 
-const sandbox = await SandboxInstance.get("my-sandbox");
-const network = sandbox.spec.network;
-
-if (network?.proxy?.routing) {
-  for (const route of network.proxy.routing) {
-    console.log(route.destinations);
-    console.log(route.headers["Authorization"]);
-  }
-  if (network.proxy.bypass) {
-    console.log(network.proxy.bypass);
-  }
-}
-
-if (network?.allowedDomains) {
-  console.log(network.allowedDomains);
-}
+await SandboxInstance.updateNetwork("my-sandbox", {
+  network: {
+    allowedDomains: ["api.stripe.com", "api.openai.com", "api.anthropic.com"],
+    proxy: {
+      routing: [
+        {
+          destinations: ["api.stripe.com"],
+          headers: { "Authorization": "Bearer {{SECRET:stripe-key}}" },
+          secrets: { "stripe-key": "sk_live_REPLACE_WITH_YOUR_KEY" },
+        },
+        {
+          destinations: ["api.anthropic.com"],
+          headers: { "x-api-key": "{{SECRET:anthropic-key}}" },
+          secrets: { "anthropic-key": "REPLACE_WITH_YOUR_ANTHROPIC_KEY" },
+        },
+      ],
+    },
+  },
+});
 ```
 
 ```python Python
 from blaxel.core.sandbox import SandboxInstance
-from blaxel.core.client.types import Unset
+from blaxel.core.sandbox.types import SandboxUpdateNetwork
 
-sandbox = await SandboxInstance.get("my-sandbox")
-network = sandbox.spec.network  # SandboxNetwork (or Unset)
+await SandboxInstance.update_network(
+    "my-sandbox",
+    SandboxUpdateNetwork(network={
+        "allowedDomains": ["api.stripe.com", "api.openai.com", "api.anthropic.com"],
+        "proxy": {
+            "routing": [
+                {
+                    "destinations": ["api.stripe.com"],
+                    "headers": {"Authorization": "Bearer {{SECRET:stripe-key}}"},
+                    "secrets": {"stripe-key": "sk_live_REPLACE_WITH_YOUR_KEY"},
+                },
+                {
+                    "destinations": ["api.anthropic.com"],
+                    "headers": {"x-api-key": "{{SECRET:anthropic-key}}"},
+                    "secrets": {"anthropic-key": "REPLACE_WITH_YOUR_ANTHROPIC_KEY"},
+                },
+            ],
+        },
+    }),
+)
+```
 
-if not isinstance(network, Unset) and not isinstance(network.proxy, Unset):
-    for route in network.proxy.routing:
-        print(route.destinations)
-        print(route.headers["Authorization"])
-    if not isinstance(network.proxy.bypass, Unset):
-        print(network.proxy.bypass)
-
-if not isinstance(network, Unset) and not isinstance(network.allowed_domains, Unset):
-    print(network.allowed_domains)
+```bash cURL
+curl -X PUT "https://api.blaxel.ai/v0/sandboxes/my-sandbox" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: my-workspace" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "metadata": { "name": "my-sandbox" },
+    "spec": {
+      "network": {
+        "allowedDomains": ["api.stripe.com", "api.openai.com", "api.anthropic.com"],
+        "proxy": {
+          "routing": [
+            {
+              "destinations": ["api.stripe.com"],
+              "headers": { "Authorization": "Bearer {{SECRET:stripe-key}}" },
+              "secrets": { "stripe-key": "sk_live_REPLACE_WITH_YOUR_KEY" }
+            },
+            {
+              "destinations": ["api.anthropic.com"],
+              "headers": { "x-api-key": "{{SECRET:anthropic-key}}" },
+              "secrets": { "anthropic-key": "REPLACE_WITH_YOUR_ANTHROPIC_KEY" }
+            }
+          ]
+        }
+      }
+    }
+  }'
 ```
 
 </CodeGroup>
+
+The update replaces the entire `network` configuration. Include all routing rules, domain filters, and secrets you want active after the update.
+
+<Warning>
+  You cannot enable the proxy on a sandbox that was created without it, or fully disable the proxy on a sandbox that was created with it. Removing all routing rules and domain filters does not disable the proxy — traffic continues to flow through it transparently without any injection or blocking.
+</Warning>
 
 ## Full example: agent sandbox with proxy + firewall
 
@@ -713,62 +437,3 @@ print(result.logs)
 ```
 
 </CodeGroup>
-
-## Region availability
-
-Proxy availability is region-dependent. The `Region` type includes a `proxyAvailable` boolean field. Check region support before relying on proxy features:
-
-<CodeGroup>
-
-```typescript TypeScript
-import { listRegions } from "@blaxel/core";
-
-const { data: regions } = await listRegions({ throwOnError: true });
-for (const r of regions) {
-  console.log(`${r.name}: proxy=${r.proxyAvailable}`);
-}
-```
-
-```python Python
-from blaxel.core import listRegions
-
-result = await listRegions()
-for r in result.data:
-    print(f"{r.name}: proxy={r.proxy_available}")
-```
-
-</CodeGroup>
-
-## Environment variables set inside the sandbox
-
-When proxy is configured, the sandbox automatically has:
-
-| Variable | Purpose |
-|---|---|
-| `HTTP_PROXY` | Proxy URL for HTTP traffic |
-| `HTTPS_PROXY` | Proxy URL for HTTPS traffic |
-| `NO_PROXY` | Comma-separated bypass list (always includes localhost, private ranges) |
-| `NODE_EXTRA_CA_CERTS` | Path to CA cert for Node.js TLS verification |
-| `SSL_CERT_FILE` | Path to CA cert for other TLS clients (`curl`, Python, etc.) |
-
-## CLI tool compatibility
-
-When proxy is enabled, the following tools work transparently inside the sandbox with no extra configuration:
-
-| Tool | Protocol | Notes |
-|---|---|---|
-| `curl` | HTTPS | Automatic via `HTTPS_PROXY` env var |
-| `git` | HTTPS | May need `GIT_SSL_CAINFO=$SSL_CERT_FILE` for some operations |
-| `pip` / `pip3` | HTTPS | Automatic |
-| `npm` / `npx` | HTTPS | Automatic |
-| Python `requests` | HTTPS | Automatic via env vars |
-| Node.js `https` | HTTPS | Automatic via `HTTPS_PROXY` + `NODE_EXTRA_CA_CERTS` env vars |
-
-## Behavior details
-
-- **Wildcard matching**: `*.example.com` matches `sub.example.com` and `a.b.example.com` but not `example.com` itself
-- **No cross-route leakage**: Headers/secrets from one routing rule are never applied to requests matching a different rule
-- **User headers preserved**: The proxy adds injected headers alongside any headers the sandbox code sends — it does not overwrite user-sent headers
-- **Body merge**: Injected body fields are merged into the outbound JSON payload. User-sent fields take precedence if there's a key collision
-- **Tracing**: Every proxied request gets an `X-Blaxel-Request-Id` header for observability
-- **Local traffic**: Requests to `localhost` / `127.0.0.1` are never routed through the proxy

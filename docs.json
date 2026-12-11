@@ -7,7 +7,23 @@
     "light": "#FD7B35",
     "dark": "#F0652D"
   },
-  "favicon": "/favicon.webp",
+  "favicon": "/favicon.svg",
+  "banner": {
+    "content": "Blaxel has joined Baseten to build the future of agentic infrastructure! [Read our announcement.](https://www.baseten.co/blog/blaxel-is-joining-baseten-to-build-the-future-of-agentic-cloud/)",
+    "dismissible": true
+  },
+  "contextual": {
+    "options": [
+      "copy",
+      "view",
+      "chatgpt",
+      "claude",
+      "cursor",
+      "devin",
+      "download-spec"
+    ],
+    "display": "header"
+  },
   "navigation": {
     "global": {
       "anchors": [
@@ -20,6 +36,16 @@
           "anchor": "Blaxel Skills & MCP",
           "icon": "robot",
           "href": "/skills-mcp"
+        },
+        {
+          "anchor": "Integrations directory",
+          "icon": "puzzle-piece",
+          "href": "https://blaxel.ai/integrations"
+        },
+        {
+          "anchor": "Community",
+          "icon": "discord",
+          "href": "/Community"
         }
       ]
     },
@@ -32,39 +58,65 @@
             "pages": [
               "Overview",
               "Get-started",
-              "skills-mcp"
+              "skills-mcp",
+              "Community"
             ]
           },
           {
             "group": "Sandboxes",
             "pages": [
               "Sandboxes/Overview",
-              "Tutorials/Claude-Agent-SDK-MCP",
-              "Sandboxes/Expiration",
+              {
+                "group": "Expiration policies",
+                "pages": [
+                  "Sandboxes/Expiration",
+                  "Sandboxes/Lifecycle-signals"
+                ]
+              },
               "Sandboxes/Processes",
-              "Sandboxes/Filesystem",
-              "Sandboxes/MCP",
-              "Sandboxes/Codegen-tools",
+              {
+                "group": "File system",
+                "pages": [
+                  "Sandboxes/Filesystem",
+                  "Sandboxes/Codegen-tools"
+                ]
+              },
               "Sandboxes/Log-streaming",
+              "Sandboxes/Fork",
+              "Sandboxes/Archive",
               {
                 "group": "Ports, previews & sessions",
                 "pages": [
                   "Sandboxes/Ports",
                   "Sandboxes/Preview-url",
+                  "Sandboxes/CORS",
                   "Sandboxes/Sessions",
                   "Sandboxes/Standby-control"
                 ]
               },
-              "Sandboxes/Proxy",
+              "Sandboxes/Schedules",
+              {
+                "group": "Proxy",
+                "pages": [
+                  "Sandboxes/Proxy",
+                  "Sandboxes/Proxy-secrets-injection",
+                  "Sandboxes/Proxy-domains"
+                ]
+              },
               "Sandboxes/Volumes",
               "Sandboxes/Templates",
+              "Sandboxes/Non-root-user",
+              "Sandboxes/Variables-and-secrets",
+              "Sandboxes/MCP",
               "Sandboxes/best-practices"
             ]
           },
           {
             "group": "Agent Drive",
             "pages": [
-              "Agent-drive/Overview"
+              "Agent-drive/Overview",
+              "Agent-drive/Permissions",
+              "Agent-drive/S3-endpoint"
             ]
           },
           {
@@ -84,7 +136,8 @@
                 "pages": [
                   "Jobs/Deploy-a-job",
                   "Jobs/Deploy-dockerfile-jobs",
-                  "Jobs/Deploy-multiple-jobs"
+                  "Jobs/Deploy-multiple-jobs",
+                  "Jobs/Deploy-shared-image"
                 ]
               },
               {
@@ -98,32 +151,9 @@
             ]
           },
           {
-            "group": "Agents Hosting",
+            "group": "Applications",
             "pages": [
-              "Agents/Overview",
-              "Agents/Quickstart-agent",
-              {
-                "group": "Development guide",
-                "pages": [
-                  "Agents/Develop-an-agent",
-                  "Agents/Develop-an-agent-ts",
-                  "Agents/Develop-an-agent-py"
-                ]
-              },
-              {
-                "group": "Deploy an agent",
-                "pages": [
-                  "Agents/Deploy-an-agent",
-                  "Agents/Deploy-dockerfile",
-                  "Agents/Deploy-multiple"
-                ]
-              },
-              "Agents/Github-integration",
-              "Agents/Query-agents",
-              "Agents/Variables-and-secrets",
-              "Agents/Asynchronous-triggers",
-              "Agents/Integrate-in-apps",
-              "Agents/Volumes"
+              "Applications/Overview"
             ]
           },
           {
@@ -136,7 +166,7 @@
               "Functions/Invoke-functions",
               "Functions/Code-mode",
               "Functions/Variables-and-secrets",
-              "Functions/oauth-flow-mcp"
+              "Functions/oauth-flow"
             ]
           },
           {
@@ -157,7 +187,6 @@
             "group": "Integrations",
             "pages": [
               "Integrations",
-              "Integrations/oauth-flow",
               {
                 "group": "Model providers integrations",
                 "pages": [
@@ -181,6 +210,7 @@
               {
                 "group": "Agent frameworks and tools",
                 "pages": [
+                  "Integrations/OpenAI-Agents-API",
                   "Integrations/AgentMail",
                   "Integrations/Rippletide"
                 ]
@@ -194,10 +224,13 @@
                 "group": "Workspaces and permissions",
                 "pages": [
                   "Security/Workspace-access-control",
+                  "Security/Baseten-managed-workspaces",
                   "Security/Service-accounts"
                 ]
               },
               "Security/Access-tokens",
+              "auth",
+              "Security/Billing-Explorer-API",
               {
                 "group": "Identity & Access",
                 "pages": [
@@ -213,7 +246,9 @@
                 "pages": [
                   "Infrastructure/Regions",
                   "Infrastructure/Gens",
-                  "Infrastructure/Custom-domains"
+                  "Infrastructure/Dedicated-egress-gateways",
+                  "Infrastructure/Custom-domains",
+                  "Infrastructure/Custom-domains-http-validation"
                 ]
               }
             ]
@@ -222,17 +257,103 @@
             "group": "Troubleshooting",
             "pages": [
               "troubleshooting",
-              "troubleshooting/knowledge-base"
+              "troubleshooting/error-codes",
+              {
+                "group": "Knowledge base",
+                "pages": [
+                  "knowledge-base/overview",
+                  {
+                    "group": "Integrations",
+                    "pages": [
+                      "knowledge-base/integrations/setting-up-nextjs-with-blaxel-sandboxes",
+                      "knowledge-base/integrations/setting-up-astro-with-blaxel-sandboxes",
+                      "knowledge-base/integrations/setting-up-vite-with-blaxel-sandboxes",
+                      "knowledge-base/integrations/setting-up-expo-with-blaxel-sandboxes"
+                    ]
+                  },
+                  {
+                    "group": "Configuration and Operation",
+                    "pages": [
+                      "knowledge-base/configuration-and-operation/using-custom-domains-with-sandboxes",
+                      "knowledge-base/configuration-and-operation/getting-static-ip-addresses-for-blaxel-sandboxes",
+                      "knowledge-base/configuration-and-operation/understanding-sandbox-active-vs-standby-states-and-billing",
+                      "knowledge-base/configuration-and-operation/understanding-sandbox-ttl-and-expiration-policies",
+                      "knowledge-base/configuration-and-operation/use-template-names-instead-of-image-id-when-creating-sandboxes",
+                      "knowledge-base/configuration-and-operation/ensure-sandboxes-use-the-latest-deployed-image",
+                      "knowledge-base/configuration-and-operation/volume-resizing-for-running-sandboxes",
+                      "knowledge-base/configuration-and-operation/sandbox-inactivity-with-long-running-processes",
+                      "knowledge-base/configuration-and-operation/batch-delete-sandboxes-from-the-cli"
+                    ]
+                  },
+                  {
+                    "group": "Security and Authentication",
+                    "pages": [
+                      "knowledge-base/security-and-authentication/setting-up-mcp-servers-with-authentication-on-blaxel",
+                      "knowledge-base/security-and-authentication/multi-factor-authentication-mfa-and-compliance-requirements",
+                      "knowledge-base/security-and-authentication/how-to-authenticate-the-bl-cli-in-ci-environments"
+                    ]
+                  },
+                  {
+                    "group": "Troubleshooting",
+                    "pages": [
+                      "knowledge-base/troubleshooting/resolving-sandbox-creation-issues",
+                      "knowledge-base/troubleshooting/resolving-sandbox-creation-race-conditions-and-duplicate-requests",
+                      "knowledge-base/troubleshooting/troubleshooting-custom-docker-image-deployment-issues",
+                      "knowledge-base/troubleshooting/sandbox-limits-and-quota-exceeded-errors",
+                      "knowledge-base/troubleshooting/websocket-connection-timeouts-and-15-minute-limit",
+                      "knowledge-base/troubleshooting/handling-preview-not-found-404-errors-in-sandboxes",
+                      "knowledge-base/troubleshooting/sandbox-restarting-nc-not-found",
+                      "knowledge-base/troubleshooting/when-localhost-goes-silent-in-debian-based-sandboxes",
+                      "knowledge-base/troubleshooting/miniflare-inspector-startup-failures-on-carbon",
+                      "knowledge-base/troubleshooting/ssl-certificate-verification-errors-when-cloning-repositories",
+                      "knowledge-base/troubleshooting/resolve-enospc-no-space-left-on-device-errors"
+                    ]
+                  }
+                ]
+              }
             ]
           }
         ]
       },
       {
         "tab": "Tutorials and Examples",
-        "groups": [
+        "pages": [
+          "Tutorials/Overview",
           {
-            "group": "Example Applications",
+            "group": "Popular templates",
             "pages": [
+              {
+                "group": "Claude",
+                "expanded": true,
+                "pages": [
+                  "Tutorials/Claude-Managed-Agents",
+                  "Tutorials/Claude-Code",
+                  {
+                    "group": "Advanced examples",
+                    "pages": [
+                      "Tutorials/Claude-Agent-SDK-Index",
+                      "Tutorials/Claude-Agent-SDK-MCP",
+                      "Tutorials/Claude-Agent-SDK-Code-Mode",
+                      "Tutorials/Claude-Agent-SDK"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "OpenAI / Codex",
+                "pages": [
+                  "Tutorials/Codex",
+                  "Tutorials/OpenAI-Agents-API",
+                  "Tutorials/OpenAI-Agents-SDK",
+                  "Tutorials/OpenAI-Agents-SDK-Deployment"
+                ]
+              },
+              {
+                "group": "Amp",
+                "pages": [
+                  "Tutorials/Amp"
+                ]
+              },
               "Examples/Overview"
             ]
           },
@@ -244,37 +365,36 @@
               "Tutorials/Astro",
               "Tutorials/Expo",
               "Tutorials/Nextjs",
-              "Tutorials/Code-server"
+              "Tutorials/Code-server",
+              "Tutorials/Docker",
+              "Tutorials/Tailscale"
             ]
           },
           {
-            "group": "Agents",
+            "group": "Agent harness",
             "expanded": true,
             "pages": [
               "Tutorials/Agents-Overview",
+              "Tutorials/Omnara",
+              "Tutorials/OpenShell",
+              "Tutorials/DeepSeek-Harness",
+              "Tutorials/Herdr",
               "Tutorials/OpenClaw",
-              "Tutorials/Claude-Agent-SDK-Index",
-              "Tutorials/Claude-Code",
+              "Tutorials/Vercel-AI",
+              "Tutorials/Mastra",
+              "Tutorials/LangChain",
               "Tutorials/CrewAI",
               "Tutorials/ADK",
-              "Tutorials/LangChain",
               "Tutorials/LlamaIndex",
-              "Tutorials/Mastra",
-              "Tutorials/n8n",
-              "Tutorials/OpenAI-Agents",
               "Tutorials/PydanticAI",
-              "Tutorials/Vercel-AI",
+              "Tutorials/n8n",
               "Tutorials/Custom-Agents"
             ]
           }
         ]
       },
       {
-        "tab": "Management API",
-        "openapi": {
-          "source": "/api-reference/controlplane.yml",
-          "directory": "api-reference"
-        },
+        "tab": "Platform APIs Reference",
         "groups": [
           {
             "group": "Overview",
@@ -287,6 +407,19 @@
             "pages": [
               "api-reference/inference"
             ]
+          },
+          {
+            "group": "Billing API",
+            "pages": [
+              "api-reference/billing"
+            ]
+          },
+          {
+            "group": "Management API",
+            "openapi": {
+              "source": "/api-reference/controlplane.yml",
+              "directory": "api-reference"
+            }
           }
         ]
       },
@@ -321,43 +454,72 @@
                   "/cli-reference/commands/bl_apply",
                   "/cli-reference/commands/bl_chat",
                   "/cli-reference/commands/bl_completion",
-                  "/cli-reference/commands/bl_completion_bash",
-                  "/cli-reference/commands/bl_completion_fish",
-                  "/cli-reference/commands/bl_completion_powershell",
-                  "/cli-reference/commands/bl_completion_zsh",
                   "/cli-reference/commands/bl_connect",
                   "/cli-reference/commands/bl_connect_sandbox",
                   "/cli-reference/commands/bl_delete",
                   "/cli-reference/commands/bl_delete_agent",
+                  "/cli-reference/commands/bl_delete_application",
+                  "/cli-reference/commands/bl_delete_drive",
                   "/cli-reference/commands/bl_delete_function",
                   "/cli-reference/commands/bl_delete_image",
                   "/cli-reference/commands/bl_delete_integrationconnection",
                   "/cli-reference/commands/bl_delete_job",
                   "/cli-reference/commands/bl_delete_model",
                   "/cli-reference/commands/bl_delete_policy",
+                  "/cli-reference/commands/bl_delete_preview",
+                  "/cli-reference/commands/bl_delete_previewtoken",
                   "/cli-reference/commands/bl_delete_sandbox",
+                  "/cli-reference/commands/bl_delete_snapshot",
                   "/cli-reference/commands/bl_delete_volume",
                   "/cli-reference/commands/bl_delete_volumetemplate",
                   "/cli-reference/commands/bl_deploy",
+                  "/cli-reference/commands/bl_drive",
+                  "/cli-reference/commands/bl_drive_create",
+                  "/cli-reference/commands/bl_drive_delete",
+                  "/cli-reference/commands/bl_drive_get",
+                  "/cli-reference/commands/bl_drive_list",
+                  "/cli-reference/commands/bl_drive_mount",
+                  "/cli-reference/commands/bl_drive_mounts",
+                  "/cli-reference/commands/bl_drive_unmount",
+                  "/cli-reference/commands/bl_fork",
                   "/cli-reference/commands/bl_get",
                   "/cli-reference/commands/bl_get_agents",
+                  "/cli-reference/commands/bl_get_applications",
+                  "/cli-reference/commands/bl_get_drives",
                   "/cli-reference/commands/bl_get_functions",
                   "/cli-reference/commands/bl_get_image",
                   "/cli-reference/commands/bl_get_integrationconnections",
                   "/cli-reference/commands/bl_get_jobs",
+                  "/cli-reference/commands/bl_get_mcp-hub",
                   "/cli-reference/commands/bl_get_models",
                   "/cli-reference/commands/bl_get_policies",
+                  "/cli-reference/commands/bl_get_previews",
+                  "/cli-reference/commands/bl_get_previewtokens",
+                  "/cli-reference/commands/bl_get_sandbox-hub",
                   "/cli-reference/commands/bl_get_sandboxes",
+                  "/cli-reference/commands/bl_get_snapshots",
+                  "/cli-reference/commands/bl_get_templates",
                   "/cli-reference/commands/bl_get_volumes",
                   "/cli-reference/commands/bl_get_volumetemplates",
                   "/cli-reference/commands/bl_login",
                   "/cli-reference/commands/bl_logout",
                   "/cli-reference/commands/bl_logs",
+                  "/cli-reference/commands/bl_mcp",
                   "/cli-reference/commands/bl_new",
                   "/cli-reference/commands/bl_push",
                   "/cli-reference/commands/bl_run",
                   "/cli-reference/commands/bl_serve",
+                  "/cli-reference/commands/bl_setup",
+                  "/cli-reference/commands/bl_share",
+                  "/cli-reference/commands/bl_share_image",
+                  "/cli-reference/commands/bl_skills",
+                  "/cli-reference/commands/bl_skills_autoupdate",
+                  "/cli-reference/commands/bl_skills_install",
+                  "/cli-reference/commands/bl_skills_status",
+                  "/cli-reference/commands/bl_skills_update",
                   "/cli-reference/commands/bl_token",
+                  "/cli-reference/commands/bl_unshare",
+                  "/cli-reference/commands/bl_unshare_image",
                   "/cli-reference/commands/bl_upgrade",
                   "/cli-reference/commands/bl_version",
                   "/cli-reference/commands/bl_workspaces"
@@ -382,23 +544,43 @@
   },
   "logo": {
     "light": "/images/logo-light.svg",
-    "dark": "/images/logo-dark.webp"
+    "dark": "/images/logo-dark.svg"
   },
   "navbar": {
     "links": [
       {
         "label": "Changelog",
+        "icon": "calendar",
         "href": "/changelog"
       },
       {
         "label": "Agent Skill",
+        "icon": "robot",
         "href": "/skills-mcp"
+      },
+      {
+        "label": "Integrations",
+        "icon": "puzzle-piece",
+        "href": "https://blaxel.ai/integrations"
+      },
+      {
+        "label": "Community",
+        "icon": "discord",
+        "href": "/Community"
       }
     ],
     "primary": {
       "type": "button",
       "label": "Blaxel Console",
       "href": "https://app.blaxel.ai"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/blaxel-ai",
+      "linkedin": "https://www.linkedin.com/company/blaxel-ai",
+      "twitter": "https://x.com/blaxelai",
+      "discord": "https://discord.gg/CsWKUZUHFQ"
     }
   },
   "description": "Blaxel documentation: cloud sandboxes, AI agent hosting, MCP servers, batch jobs, and model gateway for building and deploying AI-powered applications.",
@@ -490,6 +672,10 @@
       "destination": "/Sandboxes/Processes"
     },
     {
+      "source": "/sandboxes/variables-and-secrets",
+      "destination": "/Sandboxes/Variables-and-secrets"
+    },
+    {
       "source": "/sandboxes/proxy",
       "destination": "/Sandboxes/Proxy"
     },
@@ -503,6 +689,10 @@
     },
     {
       "source": "/sandboxes/templates",
+      "destination": "/Sandboxes/Templates"
+    },
+    {
+      "source": "/Security/Image-sharing",
       "destination": "/Sandboxes/Templates"
     },
     {
@@ -522,6 +712,22 @@
       "destination": "/Volumes/Volumes-templates"
     },
     {
+      "source": "/Sandboxes/Snapshots",
+      "destination": "/Sandboxes/Fork"
+    },
+    {
+      "source": "/snapshots",
+      "destination": "/Sandboxes/Fork"
+    },
+    {
+      "source": "/Snapshots/Overview",
+      "destination": "/Sandboxes/Fork"
+    },
+    {
+      "source": "/Snapshots/:slug*",
+      "destination": "/Sandboxes/Fork"
+    },
+    {
       "source": "/Sandboxes/Drives",
       "destination": "/Agent-drive/Overview"
     },
@@ -532,6 +738,94 @@
     {
       "source": "/cli-reference/blaxel_apply",
       "destination": "/cli-reference/commands/bl_apply"
+    },
+    {
+      "source": "/Agents/Run-an-agent",
+      "destination": "/Agents/Query-agents"
+    },
+    {
+      "source": "/troubleshooting/help-center",
+      "destination": "/knowledge-base/overview"
+    },
+    {
+      "source": "/api-reference/agents/update-agent-by-name",
+      "destination": "/api-reference/agents/update-agent"
+    },
+    {
+      "source": "/api-reference/agents/get-agent-by-name",
+      "destination": "/api-reference/agents/get-agent"
+    },
+    {
+      "source": "/api-reference/functions/get-function-by-name",
+      "destination": "/api-reference/functions/get-mcp-server"
+    },
+    {
+      "source": "/api-reference/models/create-model",
+      "destination": "/api-reference/models/create-model-endpoint"
+    },
+    {
+      "source": "/api-reference/vpcs/create-a-vpc",
+      "destination": "/api-reference/vpcs/create-a-vpc-for-the-workspace"
+    },
+    {
+      "source": "/api-reference/vpcs/create-an-egress-gateway",
+      "destination": "/api-reference/vpcs/create-an-egress-gateway-in-a-vpc"
+    },
+    {
+      "source": "/cli-reference/bl_apply",
+      "destination": "/cli-reference/commands/bl_apply"
+    },
+    {
+      "source": "/cli-reference/bl_run",
+      "destination": "/cli-reference/commands/bl_run"
+    },
+    {
+      "source": "/cli-reference/commands/bl_completion_zsh",
+      "destination": "/cli-reference/commands/bl_completion"
+    },
+    {
+      "source": "/cli-reference/commands/bl_completion_bash",
+      "destination": "/cli-reference/commands/bl_completion"
+    },
+    {
+      "source": "/Functions/oauth-flow-mcp",
+      "destination": "/Functions/oauth-flow"
+    },
+    {
+      "source": "/Tutorials/OpenAI-Agents",
+      "destination": "/Tutorials/OpenAI-Agents-SDK-Deployment"
+    },
+    {
+      "source": "/Examples/Claude-Agent-SDK-MCP",
+      "destination": "/Tutorials/Claude-Agent-SDK-MCP"
+    },
+    {
+      "source": "/Agents/Deploy-an-agentreflect",
+      "destination": "/Agents/Deploy-an-agent"
+    },
+    {
+      "source": "/Functions/Deploy-a-functionYour",
+      "destination": "/Functions/Deploy-a-function"
+    },
+    {
+      "source": "/Security/Data-collection-and-privacyNot",
+      "destination": "/Security/Data-collection-and-privacy"
+    },
+    {
+      "source": "/cli-reference/bl_get_functions",
+      "destination": "/cli-reference/commands/bl_get_functions"
+    },
+    {
+      "source": "/Integrations/oauth-flow",
+      "destination": "/Functions/oauth-flow"
+    },
+    {
+      "source": "/api-reference/knowledgebases/Security/Workspace-access-control",
+      "destination": "/Security/Workspace-access-control"
+    },
+    {
+      "source": "/api-reference/knowledgebases/Security/Infrastructure/Regions",
+      "destination": "/Infrastructure/Regions"
     }
   ]
 }

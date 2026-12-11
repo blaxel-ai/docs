@@ -1,6 +1,6 @@
 ---
 title: 'Run OpenClaw on Blaxel'
-description: 'Deploy and run OpenClaw, an open-source coding agent, inside a Blaxel sandbox with persistent storage and live previews.'
+description: 'Deploy and run OpenClaw, an open-source coding agent harness, inside a Blaxel sandbox with persistent volume storage and live preview URLs.'
 ---
 
 This tutorial explains how to deploy and run [OpenClaw](https://openclaw.ai) on Blaxel.
@@ -49,7 +49,6 @@ Before starting, ensure you have:
             "name": "openclaw-sandbox",
             "image": "blaxel/node:latest",
             "memory": 4096,
-            "ports": [{ "target": 18789, "protocol": "HTTP" }],
             "region": "us-pdx-1",
         })
 
@@ -83,8 +82,8 @@ Before starting, ensure you have:
 
 
     - creates a new Blaxel sandbox named `openclaw-sandbox` using Blaxel's Node.js base image;
-    - opens the sandbox port 18789, which OpenClaw uses for WebSocket and HTTP connections; and
-    - creates a preview URL for the service running on that port;
+    - opens the sandbox port 18789, which OpenClaw uses for WebSocket and HTTP connections;
+    - creates a preview URL for the service running on that port; and
     - creates an access token for the preview URL, valid for 24 hours.
 
 1. Run the script to create the sandbox and preview URL:
@@ -164,7 +163,7 @@ Before starting, ensure you have:
 
     **IMPORTANT: This is the OpenClaw Gateway process. Make sure that it is running for the rest of these instructions.**
 
-1. Browse to the sandbox preview URL, remembering to also include the preview URL access token in the URL string - for example, `https://b186....preview.bl.run?bl_preview_token=cbba...`.  This displays the OpenClaw Control UI.
+1. Browse to the sandbox preview URL, remembering to also include the preview URL access token in the URL string - for example, `https://b186....preview.bl.run?bl_preview_token=cbba...`. This displays the OpenClaw Control UI.
 
 1. Navigate to the **Overview** page and enter the dashboard token in the **Gateway Token** field.
 

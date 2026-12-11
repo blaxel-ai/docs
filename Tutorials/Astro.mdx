@@ -1,6 +1,6 @@
 ---
 title: 'Run Astro in a sandbox'
-description: 'Configure an Astro application to run in a Blaxel sandbox'
+description: 'Run an Astro application inside a Blaxel sandbox and expose it securely through preview URLs, with setup steps and end-to-end code examples.'
 ---
 
 This tutorial explains how to run an Astro application inside a Blaxel sandbox and expose it securely using sandbox preview URLs.
@@ -17,7 +17,7 @@ Before starting, ensure you have:
 
 Running Astro inside a Blaxel sandbox requires a few adjustments:
 
-- Configuring `astro.config.mjs` with `host: '0.0.0.0'` and `allowedHosts: true`
+- Configuring `astro.config.mjs` with `host: process.env.HOST` and `allowedHosts: true`
 - Exposing the Astro dev server via a Blaxel preview URL
 
 ## Create a base sandbox image
@@ -62,7 +62,7 @@ import { defineConfig } from 'astro/config';
 // https://astro.build/config
 export default defineConfig({
   server: {
-    host: '0.0.0.0',
+    host: process.env.HOST || '::',
     port: 4321,
     allowedHosts: true
   }
@@ -163,9 +163,6 @@ const sandbox = await SandboxInstance.createIfNotExists({
   },
   image: "astro-template:latest",
   memory: 4096,
-  ports: [
-    { name: "preview", target: 4321, protocol: "HTTP" },
-  ],
 });
 ```
 
@@ -247,7 +244,7 @@ logStream.close();
 
 ## Access the Astro application
 
-Once everything is running, the Astro application will be available at `https://<PREVIEW-URL>?bl_preview_token=<TOKEN>`
+Once everything is running, the Astro application will be available at `https://<PREVIEW-URL>?bl_preview_token=<TOKEN>`.
 
 ## Complete example
 
@@ -290,9 +287,6 @@ async function main() {
       },
       image: "astro-template:latest",
       memory: 4096,
-      ports: [
-        { name: "preview", target: 4321, protocol: "HTTP" },
-      ]
     });
 
     // Create preview

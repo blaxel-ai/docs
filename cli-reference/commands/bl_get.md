@@ -4,7 +4,7 @@ slug: bl_get
 ---
 ## bl get
 
-Get a resource
+List or retrieve Blaxel resources in your workspace
 
 ### Synopsis
 
@@ -15,10 +15,17 @@ A "resource" in Blaxel refers to any deployable or manageable entity:
 - functions/mcp: Model Context Protocol servers (tool providers)
 - jobs: Batch processing tasks
 - sandboxes: Isolated execution environments
+- snapshots: Point-in-time captures a sandbox or application can be created from
+- applications: Application deployments with revision-based traffic management
 - models: AI model configurations
 - policies: Access control policies
 - volumes: Persistent storage
 - integrationconnections: External service integrations
+
+Hub Discovery (pre-built resources available in the Blaxel Hub):
+- sandbox-hub: Pre-built sandbox images with pre-installed tools and runtimes
+- mcp-hub: Pre-built MCP servers for tool integrations (GitHub, Slack, etc.)
+- templates: Project scaffolding templates for bl new
 
 Output Formats:
 Use -o flag to control output format:
@@ -67,6 +74,20 @@ The command can list all resources of a type or get details for a specific one.
   # Get specific execution for a job
   bl get job my-job execution EXECUTION_ID
 
+  # List pre-built sandbox images from the Hub
+  bl get sandbox-hub
+  bl get sandbox-hub -o json
+
+  # List pre-built MCP servers from the Hub
+  bl get mcp-hub
+  bl get mcp-hub -o json
+
+  # List snapshots in the workspace
+  bl get snapshots
+
+  # Get a specific snapshot by id (from bl get snapshots)
+  bl get snapshot 6f1c2e3a-8b4d-4c2e-9f0a-1d2e3f4a5b6c
+
   # Monitor sandbox status
   bl get sandbox my-sandbox --watch
 
@@ -76,6 +97,18 @@ The command can list all resources of a type or get details for a specific one.
 
   # Get specific process in a sandbox
   bl get sandbox my-sandbox process my-process
+
+  # List previews for a sandbox
+  bl get sandbox my-sandbox previews
+
+  # Get a specific preview
+  bl get sandbox my-sandbox preview my-preview
+
+  # List tokens for a sandbox preview
+  bl get sandbox my-sandbox preview my-preview tokens
+
+  # Get a specific token
+  bl get sandbox my-sandbox preview my-preview token my-token
 
   # --- Filtering with jq ---
 
@@ -117,15 +150,23 @@ The command can list all resources of a type or get details for a specific one.
 
 ### SEE ALSO
 
-* [bl](/cli-reference/commands/bl)	 - Blaxel CLI is a command line tool to interact with Blaxel APIs.
-* [bl get agents](/cli-reference/commands/bl_get_agents)	 - Get a Agent
-* [bl get functions](/cli-reference/commands/bl_get_functions)	 - Get a Function
-* [bl get image](/cli-reference/commands/bl_get_image)	 - Get image information
-* [bl get integrationconnections](/cli-reference/commands/bl_get_integrationconnections)	 - Get a IntegrationConnection
-* [bl get jobs](/cli-reference/commands/bl_get_jobs)	 - Get a Job
-* [bl get models](/cli-reference/commands/bl_get_models)	 - Get a Model
-* [bl get policies](/cli-reference/commands/bl_get_policies)	 - Get a Policy
-* [bl get sandboxes](/cli-reference/commands/bl_get_sandboxes)	 - Get a Sandbox
-* [bl get volumes](/cli-reference/commands/bl_get_volumes)	 - Get a Volume
-* [bl get volumetemplates](/cli-reference/commands/bl_get_volumetemplates)	 - Get a VolumeTemplate
+* [bl](/cli-reference/commands/bl)	 - Blaxel CLI - manage and deploy AI agents, sandboxes, and resources
+* [bl get agents](/cli-reference/commands/bl_get_agents)	 - List all agents or get details of a specific one
+* [bl get applications](/cli-reference/commands/bl_get_applications)	 - List all applications or get details of a specific one
+* [bl get drives](/cli-reference/commands/bl_get_drives)	 - List all drives or get details of a specific one
+* [bl get functions](/cli-reference/commands/bl_get_functions)	 - List all functions or get details of a specific one
+* [bl get image](/cli-reference/commands/bl_get_image)	 - List image summaries or image tags with cursor pagination
+* [bl get integrationconnections](/cli-reference/commands/bl_get_integrationconnections)	 - List all integrationconnections or get details of a specific one
+* [bl get jobs](/cli-reference/commands/bl_get_jobs)	 - List all jobs or get details of a specific one
+* [bl get mcp-hub](/cli-reference/commands/bl_get_mcp-hub)	 - List pre-built MCP servers available in the Blaxel Hub
+* [bl get models](/cli-reference/commands/bl_get_models)	 - List all models or get details of a specific one
+* [bl get policies](/cli-reference/commands/bl_get_policies)	 - List all policies or get details of a specific one
+* [bl get previews](/cli-reference/commands/bl_get_previews)	 - List all previews or get details of a specific one
+* [bl get previewtokens](/cli-reference/commands/bl_get_previewtokens)	 - List all previewtokens or get details of a specific one
+* [bl get sandbox-hub](/cli-reference/commands/bl_get_sandbox-hub)	 - List pre-built sandbox images available in the Blaxel Hub
+* [bl get sandboxes](/cli-reference/commands/bl_get_sandboxes)	 - List all sandboxes or get details of a specific one
+* [bl get snapshots](/cli-reference/commands/bl_get_snapshots)	 - List all snapshots or get details of a specific one
+* [bl get templates](/cli-reference/commands/bl_get_templates)	 - List available project templates
+* [bl get volumes](/cli-reference/commands/bl_get_volumes)	 - List all volumes or get details of a specific one
+* [bl get volumetemplates](/cli-reference/commands/bl_get_volumetemplates)	 - List all volumetemplates or get details of a specific one
 

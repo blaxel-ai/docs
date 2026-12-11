@@ -2,11 +2,11 @@
 
 title: 'Python SDK'
 
-description: 'Manage Blaxel resources programmatically using our Python SDK.'
+description: 'Install and use the Blaxel Python SDK to programmatically manage sandboxes, agents, MCP servers, jobs, and other workspace resources from Python.'
 
 ---
 
-Blaxel features a SDK in **Python**.  To install, follow the instructions below.
+Blaxel features an SDK in **Python**. To install, follow the instructions below.
 
 ## Install
 
@@ -14,12 +14,16 @@ Blaxel features a SDK in **Python**.  To install, follow the instructions below.
 
 ```shell Python (pip)
 
+python3 -m venv .venv
+source .venv/bin/activate
 pip install blaxel
 
 ```
 
 ```shell Python (uv)
 
+uv venv
+source .venv/bin/activate
 uv pip install blaxel
 
 ```
@@ -31,6 +35,10 @@ uv init && uv add blaxel
 ```
 
 </CodeGroup>
+
+<Note>
+On Debian and Ubuntu, install the venv module first: `sudo apt install python3-venv`.
+</Note>
 
 ## Prerequisites
 

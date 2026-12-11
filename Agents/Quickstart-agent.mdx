@@ -2,7 +2,7 @@
 
 title: 'Quickstart: run an agent on Blaxel'
 
-description: 'Deploy and run your existing code as a serverless auto-scalable API.'
+description: 'Get started with Blaxel by deploying your existing Python or TypeScript agent code as a serverless, auto-scalable API in a few minutes.'
 
 ---
 
@@ -33,13 +33,13 @@ Ensure your app listens on the host and port provided by Blaxel. Update your cod
 
 <CodeGroup>
 ```tsx TypeScript
-const host = process.env.HOST || "0.0.0.0";
+const host = process.env.HOST || "::";
 const port = parseInt(process.env.PORT || "80");
 ```
 ```python Python
 import os
 
-host = os.getenv("HOST", "0.0.0.0")
+host = os.getenv("HOST", "::")
 port = int(os.getenv("PORT", "80"))
 ```
 </CodeGroup>
@@ -74,7 +74,7 @@ In TypeScript, entrypoints are managed in the `scripts` in the `package.json` fi
 
 - `start` : start the agent locally through the TypeScript command, to avoid having to build the project when developing.
 - `build` : build the project. It is done automatically when deploying.
-- `prod` : start the agent remotely from the dist folder, the project needs to be have been built before.
+- `prod` : start the agent remotely from the dist folder, the project needs to have been built before.
 - `dev` : same as start, but with hotreload. It's useful when developing locally, each file change is reflected immediately.
 
 The remaining fields in `package.json` follow standard JavaScript/TypeScript project conventions. Feel free to add any dependencies you need, but keep in mind that `devDependencies` are only used during the build process and are removed afterwards.
@@ -177,7 +177,7 @@ bl run agent YOUR-AGENT --data '{"inputs":"Enter your input here."}'
 ```
 
 <Tip>
-Althought deployed agents are private by default, it is possible to [make an agent publicly available](./Query-agents#make-an-agent-public).
+Although deployed agents are private by default, it is possible to [make an agent publicly available](./Query-agents#make-an-agent-public).
 </Tip>
 
 That’s it! You’re ready to start integrating Blaxel features using the Blaxel SDK.
@@ -188,6 +188,10 @@ Want the complete guide on developing and deploying agents on Blaxel? Check out 
 
 <Card title="Develop and deploy an agent on Blaxel using Claude Agent SDK" icon="rocket" href="../Tutorials/Claude-Agent-SDK">
 See an example of building and deploying an agent on Blaxel with Claude Agent SDK.
+</Card>
+
+<Card title="Self-host Claude Managed Agents on Blaxel" icon="server" href="/Tutorials/Claude-Managed-Agents">
+  Deploy a self-hosted Claude Managed Agents environment on Blaxel.
 </Card>
 
 <Card title="Give compute to your agent with the TypeScript SDK " icon="square-js" href="/Agents/Develop-an-agent-ts">

@@ -1,46 +1,105 @@
 ---
 title: 'Blaxel Skills & MCP'
 icon: 'robot'
-description: 'Configure Cursor, Claude Code, or other AI coding assistants to manage your Blaxel resources or access the Blaxel documentation.'
+description: 'Connect Claude, Codex, Cursor, Claude Code, Windsurf, or other AI assistants to manage your Blaxel resources and search the Blaxel docs via MCP.'
 ---
 
 Blaxel provides LLM-accessible tools that you can connect to your coding assistant (Cursor, Windsurf, Claude Desktop, etc.). There are several options:
 
-1. The Blaxel **agent skills** let your coding agent autonomously create sandboxes, deploy agents, run jobs, and launch MCP server on Blaxel using simple prompts.
-2. The Blaxel **resource management MCP server** lets your coding agent directly manage your Blaxel resources using natural language.
-3. The Blaxel **documentation MCP server** lets your coding agent directly read and ask questions of this documentation in real-time for up-to-date commands and features.
-4. An **`llms-full.txt`** text file with the entire documentation compiled and formatted for LLMs.
-5. A **native AI assistant** built into this documentation portal.
+1. The Blaxel **plugin** for Claude Code, Codex, and Cursor installs the agent skills and the resource management MCP server together.
+2. The Blaxel **agent skills** let your coding agent autonomously create sandboxes, deploy agents, run jobs, and launch MCP servers on Blaxel using simple prompts, with support for both command-line (CLI) and code-driven (SDK) operations.
+3. The Blaxel **resource management MCP server** lets your coding agent directly manage your Blaxel resources using natural language.
+4. The Blaxel **documentation MCP server** lets your coding agent directly read and ask questions of this documentation in real-time for up-to-date commands and features.
+5. An **`llms-full.txt`** text file with the entire documentation compiled and formatted for LLMs.
+6. A **native AI assistant** built into this documentation portal.
+
+<Tip>
+  To set up the skills and both MCP servers at once, [install Blaxel](./Get-started) with `curl -fsSL https://blaxel.ai/install.sh | sh` (on Windows, `irm https://blaxel.ai/install.ps1 | iex`). It adds them to the coding agents on your machine and logs you in. If you already have the Blaxel CLI, run `bl setup`.
+</Tip>
+
+## Blaxel plugin
+
+The Blaxel plugin installs the `blaxel-cli` and `blaxel-sdk` [agent skills](#blaxel-skills) and the [resource management MCP server](#mcp-server-for-resource-management) in one step. The MCP server signs you in with OAuth, so no API key goes in your configuration.
+
+Add the Blaxel marketplace first, then install the plugin from it:
+
+<Tabs>
+<Tab title="Claude Code">
+```shell
+claude plugin marketplace add blaxel-ai/agent-skills
+claude plugin install blaxel
+```
+
+Then run `/mcp` in Claude Code, select `plugin:blaxel:blaxel`, and sign in to Blaxel in your browser.
+</Tab>
+<Tab title="Codex">
+```shell
+codex plugin marketplace add blaxel-ai/agent-skills
+codex plugin add blaxel@blaxel
+codex mcp login blaxel
+```
+
+The last command opens Blaxel sign-in in your browser.
+</Tab>
+<Tab title="Cursor">
+```shell
+cursor-agent plugin marketplace add https://github.com/blaxel-ai/agent-skills
+```
+
+Then install **Blaxel** from the marketplace in Cursor and approve the Blaxel sign-in prompt.
+</Tab>
+</Tabs>
+
+<Note>
+  In Claude Code, running only the install command fails with `Plugin "blaxel" not found in any configured marketplace`. Add the marketplace first.
+</Note>
 
 ## Agent skills
 
 [Agent skills](https://agentskills.io/specification) are instruction sets to extend coding agents with additional knowledge and tools. An agent can load these instructions into its context and use them to complete the tasks assigned to it.
 
-Blaxel offers open source Agent skills to help coding agents autonomously spin up and manage sandboxes on Blaxel, and migrate sandbox code from other providers to Blaxel.
+Blaxel offers open source agent skills to help coding agents autonomously spin up and manage sandboxes on Blaxel, and migrate sandbox code from other providers to Blaxel.
 
-### Blaxel skill
+### Blaxel skills
 
-The open source [Blaxel skill](https://github.com/blaxel-ai/agent-skills) lets agents:
+The open source [Blaxel skills](https://github.com/blaxel-ai/agent-skills) let agents:
 
 - create perpetual sandboxes on Blaxel to run code and execute commands
-- start applications servers within sandboxes
+- start application servers within sandboxes
 - generate URLs to preview applications running within sandboxes
+- create Agent Drives (shared filesystems) on Blaxel
 - create and deploy AI agents on Blaxel
 - create and deploy MCP servers on Blaxel
 - deploy and run batch jobs on Blaxel
 
-Add the Blaxel skill to your coding agent with the command below:
+Two skills are currently available:
+- The `blaxel-cli` skill lets coding agents create and manage Blaxel resources from the command line using the `bl` CLI.
+- The `blaxel-sdk` skill lets coding agents write code to create and manage Blaxel resources using the Blaxel SDKs.
+
+<Tip>
+  Use the `blaxel-cli` skill when you're troubleshooting, or bootstrapping a project on Blaxel. Use the `blaxel-sdk` skill when building agents or MCP servers on Blaxel, or when you need to programmatically manage Blaxel resources.
+</Tip>
+
+The [Blaxel installer](./Get-started) sets up the Blaxel skills, and `bl upgrade` keeps them up to date. They go to `~/.agents/skills`, which Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode and other agents read, and to Claude Code and other coding agents detected on your machine. To install or refresh them at any time, run:
+
+```shell
+bl skills install
+```
+
+To set up the MCP servers too, run `bl setup` instead. Neither needs Node.js. Set `BL_INSTALL_SKILLS=false` to stop the installer and upgrades from installing the skills automatically.
+
+Without the Blaxel CLI, add the skills with the command below. You'll be prompted to choose skills and select your coding agent and installation location.
 
 ```shell
 npx skills add blaxel-ai/agent-skills
 ```
 
-You'll be prompted to select your coding agent and installation location.
+To install the skills together with the resource management MCP server in Claude Code, Codex, or Cursor, use the [Blaxel plugin](#blaxel-plugin).
 
-The Blaxel skill is also [available as a ZIP file](https://github.com/blaxel-ai/agent-skills/releases) for [use with Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
+The Blaxel skills are also [available as a ZIP file](https://github.com/blaxel-ai/agent-skills/releases) for [use with Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 
 <Tip>
-  See [examples of using the Blaxel skill](https://blaxel.ai/blog/give-your-coding-agent-blaxel-superpowers) in our announcement blog post.
+  See [examples of using the Blaxel skills](https://blaxel.ai/blog/give-your-coding-agent-blaxel-superpowers) in our announcement blog post.
 </Tip>
 
 ### Blaxel migration skill
@@ -68,7 +127,9 @@ The Blaxel migration skill is also [available as a ZIP file](https://github.com/
 
 ### MCP server for resource management
 
-Blaxel's MCP server lets compatible AI apps (Cursor, Claude Code, Windsurf, etc.) manage your Blaxel resources using natural language. It is available as a **remote hosted HTTP server**.
+Blaxel's MCP server lets compatible AI apps (Claude, Codex, Claude Code, Cursor, Devin Desktop, Goose, OpenCode, VS Code, etc.) manage your Blaxel resources using natural language. It is available as a **remote hosted HTTP server**.
+
+The [Blaxel installer](./Get-started) and `bl setup` add it, with the [documentation MCP server](#mcp-server-for-documentation), to Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Windsurf and Devin Desktop on your machine, and tell you how to sign each one in. To add it to another client, or by hand, follow the steps below.
 
 Talk with your preferred agent to:
 
@@ -80,23 +141,98 @@ Talk with your preferred agent to:
 
 The MCP server is hosted at `https://api.blaxel.ai/v0/mcp`.
 
-Clients connect over HTTP(S) and stream MCP messages. Authentication is provided via headers.
+Clients connect over HTTPS and stream MCP messages. The server supports OAuth 2.1 sign-in and API key authentication.
+
+##### OAuth
+
+Use OAuth when your client supports it. Your client opens Blaxel sign-in in a browser and stores the resulting token.
+
+The server advertises its authorization server at `https://signin.blaxel.ai`. It supports PKCE with the `S256` challenge method, dynamic client registration, Client ID Metadata Documents, and public clients. Requested scopes are `openid`, `email`, `profile`, and `offline_access`.
 
 ##### Authentication headers
 
-Provide your [API key](Security/Access-tokens) in the `Authorization` header. If your user has access to multiple workspaces, include the workspace header as well.
+For clients without OAuth support, provide your [API key](/Security/Access-tokens) in the `Authorization` header. If your user has access to multiple workspaces, include the workspace header as well.
 
 - Required: `Authorization: Bearer <APIKEY>`
 - Optional (multi-workspace): `X-Blaxel-Workspace: <WORKSPACE_NAME_OR_ID>`
 
+<Warning>
+  Store your API key in an environment variable. Do not commit it to a repository.
+</Warning>
+
 #### Installation
+
+<Accordion title="Claude.ai and Claude Desktop">
+  You need a Claude account, a Blaxel account, and access to a Blaxel workspace. Custom connectors are available on individual Claude accounts as well as Team and Enterprise plans. Organization policies can restrict which connectors you can add.
+
+  <Steps>
+    <Step title="Add the connector">
+      In Claude, open Customize → Connectors and select Add custom connector.
+      Enter `Blaxel` as the name and `https://api.blaxel.ai/v0/mcp` as the remote MCP server URL.
+    </Step>
+    <Step title="Use automatic OAuth setup">
+      Leave OAuth Client ID and OAuth Client Secret blank. Keep Individual sign-in enabled if Claude shows that option.
+    </Step>
+    <Step title="Sign in to Blaxel">
+      Add the connector and select Connect if prompted. Complete Blaxel sign-in and review the authorization screen before continuing back to Claude.
+    </Step>
+    <Step title="Verify a read operation">
+      Enable Blaxel in a conversation and ask: "Use Blaxel to list the agents in workspace YOUR_WORKSPACE_NAME."
+      Replace `YOUR_WORKSPACE_NAME` with your workspace name. Confirm that the response identifies resources from that workspace.
+    </Step>
+  </Steps>
+
+  Available actions depend on your Blaxel workspace role. Service-account management requires an admin or owner. Review the workspace and resource names before approving write actions. Starting a batch job returns execution details; it does not wait for the execution to finish.
+
+  If your account has several workspaces, name the intended workspace in your request. To reconnect after an authorization error, open the connector in Claude's Connectors settings and complete sign-in again.
+</Accordion>
+
+##### Codex
+
+Add the hosted server. Codex detects OAuth support and starts the sign-in flow:
+
+```bash
+codex mcp add blaxel --url https://api.blaxel.ai/v0/mcp
+```
+
+To sign in again later, run:
+
+```bash
+codex mcp login blaxel
+```
+
+To use an API key instead, set it in your shell and reference it from `~/.codex/config.toml`:
+
+```bash
+export BLAXEL_MCP_API_KEY="<APIKEY>"
+```
+
+```toml
+[mcp_servers.blaxel]
+url = "https://api.blaxel.ai/v0/mcp"
+bearer_token_env_var = "BLAXEL_MCP_API_KEY"
+```
 
 ##### Claude Code
 
-[Add the remote HTTP server to your Claude Code](https://docs.anthropic.com/en/docs/claude-code/mcp#option-3%3A-add-a-remote-http-server) by running the following command:
+[Add the remote HTTP server to Claude Code](https://docs.anthropic.com/en/docs/claude-code/mcp#option-3%3A-add-a-remote-http-server) with user scope, so it is available in all your projects:
 
 ```bash
-claude mcp add --transport http blaxel https://api.blaxel.ai/v0/mcp \
+claude mcp add --scope user --transport http blaxel https://api.blaxel.ai/v0/mcp
+```
+
+Sign in to Blaxel in your browser:
+
+```bash
+claude mcp login blaxel
+```
+
+You can also run `/mcp` in Claude Code, select `blaxel`, and follow the authentication prompts.
+
+To use an API key instead, set the headers when you add the server:
+
+```bash
+claude mcp add --scope user --transport http blaxel https://api.blaxel.ai/v0/mcp \
   --header "Authorization: Bearer <APIKEY>" \
   --header "X-Blaxel-Workspace: <OPTIONAL_WORKSPACE>"
 ```
@@ -109,19 +245,25 @@ Add the server to `~/.cursor/mcp.json`:
 {
   "mcpServers": {
     "blaxel": {
-      "url": "https://api.blaxel.ai/v0/mcp",
-      "headers": {
-        "Authorization": "Bearer <APIKEY>",
-        "X-Blaxel-Workspace": "<OPTIONAL_WORKSPACE>"
-      }
+      "url": "https://api.blaxel.ai/v0/mcp"
     }
   }
 }
 ```
 
-##### Windsurf
+Open Cursor settings, select MCP, then connect `blaxel`. Cursor opens Blaxel sign-in.
 
-Add to `~/.codeium/windsurf/mcp_config.json`:
+Cursor Agent users can start sign-in from a terminal:
+
+```bash
+cursor-agent mcp login blaxel
+```
+
+<Note>
+  When you run `cursor-agent` in your home folder, `~/.cursor/mcp.json` is also the project config, so `cursor-agent mcp list` shows each server in it, such as `blaxel`, as `not loaded (needs approval)`. Approve each once, for example `cursor-agent mcp enable blaxel` (and `cursor-agent mcp enable blaxel-docs` if you added the documentation server). A server needs approval again if its config changes.
+</Note>
+
+To use an API key instead, add the headers to the server entry:
 
 ```json
 {
@@ -137,31 +279,63 @@ Add to `~/.codeium/windsurf/mcp_config.json`:
 }
 ```
 
+##### Devin Desktop (formerly Windsurf)
+
+Add the server to `~/.config/devin/mcp_config.json` (Windows: `%APPDATA%\devin\mcp_config.json`). Windsurf releases from before the rename use `~/.codeium/windsurf/mcp_config.json`.
+
+```json
+{
+  "mcpServers": {
+    "blaxel": {
+      "serverUrl": "https://api.blaxel.ai/v0/mcp"
+    }
+  }
+}
+```
+
+Refresh the MCP servers in Cascade and complete the Blaxel sign-in in your browser. To use an API key instead, add a `headers` object with the [authentication headers](#how-it-works).
+
 ##### Goose
 
-Add to `~/.config/goose/config.yaml`:
+Add the server to `~/.config/goose/config.yaml` (Windows: `%APPDATA%\Block\goose\config\config.yaml`):
 
 ```yaml
 extensions:
-  blaxel-api:
+  blaxel:
     enabled: true
     type: streamable_http
-    name: blaxel-api
-    description: Blaxel API MCP Server
+    name: blaxel
+    description: Blaxel resource management
     uri: https://api.blaxel.ai/v0/mcp
-    envs: {}
-    env_keys: []
-    headers:
-      Authorization: Bearer <APIKEY>
-      X-Blaxel-Workspace: <OPTIONAL_WORKSPACE>
     timeout: 300
-    bundled: null
-    available_tools: []
 ```
+
+Goose opens Blaxel sign-in in your browser the first time it connects. To use an API key instead, add a `headers` map with the [authentication headers](#how-it-works).
+
+##### OpenCode
+
+Add the hosted server to your global OpenCode config, then sign in:
+
+```bash
+opencode mcp add blaxel --url https://api.blaxel.ai/v0/mcp
+opencode mcp auth blaxel
+```
+
+##### VS Code
+
+Add the hosted server to your VS Code user profile:
+
+```bash
+code --add-mcp '{"name":"blaxel","type":"http","url":"https://api.blaxel.ai/v0/mcp"}'
+```
+
+VS Code prompts you to sign in to Blaxel when it starts the server.
 
 #### Selecting a workspace
 
-If your account has multiple workspaces, set the active workspace by including the `X-Blaxel-Workspace` header. If omitted, your AI app may prompt you to specify one when a tool is invoked.
+Every tool accepts an optional `workspace` argument. Ask your client to use that argument when you want a tool to act on a specific workspace.
+
+If your account has multiple workspaces, you can also set the active workspace by including the `X-Blaxel-Workspace` header. If neither is set, your AI app may prompt you to specify one when a tool is invoked.
 
 #### Example prompts
 
@@ -185,8 +359,8 @@ Prefer using the hosted server at `https://api.blaxel.ai/v0/mcp`. If you must ru
 
 #### Limitations
 
-- The server requires a valid API key.
-- When using multiple workspaces, `X-Blaxel-Workspace` must be provided to disambiguate.
+- The server requires an OAuth sign-in or a valid API key.
+- When using multiple workspaces, set the `workspace` argument or the `X-Blaxel-Workspace` header to disambiguate.
 
 Check out Blaxel MCP server's [source here](https://github.com/blaxel-ai/blaxel-mcp-server).
 
@@ -201,7 +375,7 @@ Connect your coding assistant directly to the Blaxel documentation via MCP at `h
 [Add the remote HTTP server to your Claude Code](https://docs.anthropic.com/en/docs/claude-code/mcp#option-3%3A-add-a-remote-http-server) by running the following command:
 
 ```bash
-claude mcp add --transport http blaxel-docs https://docs.blaxel.ai/mcp
+claude mcp add --scope user --transport http blaxel-docs https://docs.blaxel.ai/mcp
 ```
 
 #### Cursor
@@ -221,6 +395,23 @@ claude mcp add --transport http blaxel-docs https://docs.blaxel.ai/mcp
   }
 }
 ```
+
+### MCP server for sandboxes
+
+Every Blaxel sandbox also exposes its own built-in [MCP server](/Sandboxes/MCP), hosted via streamable HTTP at `https://<SANDBOX_BASE_URL>/mcp`, so agents can operate that specific sandbox directly.
+
+### MCP server hosting
+
+Blaxel also lets you deploy and host your [own MCP servers](/Functions/Overview) as serverless, autoscaling endpoints.
+
+### MCP endpoints at a glance
+
+| Surface | Endpoint pattern | Purpose | Persistence |
+| --- | --- | --- | --- |
+| Resource management | `https://api.blaxel.ai/v0/mcp` | Manage your Blaxel workspace (create/list/delete resources) from a coding assistant | Fixed platform endpoint |
+| Documentation | `https://docs.blaxel.ai/mcp` | Give a coding assistant real-time access to this documentation | Fixed platform endpoint |
+| Per deployed MCP server | `https://run.blaxel.ai/{workspace}/functions/{server-name}/mcp` | Call tools exposed by an MCP server deployed by you | Fixed so long as the function's name is unchanged |
+| Per deployed sandbox | `https://<SANDBOX_BASE_URL>/mcp` | Let an agent operate a sandbox deployed by you | Tied to the sandbox's `name`; fixed across standby/resume. |
 
 ## llms-full.txt
 

@@ -1,5 +1,6 @@
 ---
-title: 'Overview'
+title: 'Agent Drive overview'
+sidebarTitle: 'Overview'
 description: 'Agent Drive is a distributed filesystem mountable to multiple sandboxes or agents simultaneously, with concurrent read-write access and built-in replication.'
 tag: "private preview"
 ---
@@ -10,12 +11,16 @@ tag: "private preview"
 
 Agent Drive is a distributed filesystem that can be mounted to multiple sandboxes or agents at any time, including while they are already running. Drives support concurrent read-write access (RWX) from multiple sandboxes simultaneously, with built-in replication for durability.
 
-Unlike [volumes](../Volumes/Overview), which are block storage devices attached at sandbox creation to a single sandbox, drives behave like a shared cloud filesystem, but mounted directly into a sandbox's file tree. An optimized FUSE client built specifically for this filesystem is added directly to the sandbox or agent to give a POSIX-compliant interface.
+Unlike [volumes](/Volumes/Overview), which are block storage devices attached at sandbox creation to a single sandbox, drives behave like a shared cloud filesystem, but mounted directly into a sandbox's file tree. An optimized FUSE client built specifically for this filesystem is added directly to the sandbox or agent to give a POSIX-compliant interface.
 
-- A drive can be attached to an already-running sandbox at any mount path, without needing to recreate the sandbox
+- A drive can be attached to an already-running sandbox at any mount path, without needing to recreate the sandbox.
 - Multiple sandboxes can mount the same drive simultaneously with full read-write access.
 - A specific subdirectory of a drive can be mounted using `drivePath` (instead of mounting the entire drive).
 - Drives scale automatically with no fixed capacity limits. Pre-provisioning or run-time resizing is not required.
+
+<Tip>
+  Refer to our [blog post on choosing the right storage for your Blaxel agents](https://blaxel.ai/blog/choose-the-right-storage-for-your-blaxel-agents) for more information.
+</Tip>
 
 ## Use cases
 
@@ -29,18 +34,25 @@ Some examples of use cases are:
 
 ## Create a drive
 
-<Accordion title="Set up authentication to Blaxel">
+<Accordion title="Learn more about authentication on Blaxel">
 
-The Blaxel SDK authenticates with your workspace using credentials from these sources, in priority order:
+The Blaxel SDK requires two environment variables to authenticate:
 
-1. when running on Blaxel, authentication is handled automatically
-2. variables in your `.env` file (`BL_WORKSPACE` and `BL_API_KEY`, or see [this page](../Agents/Variables-and-secrets) for other authentication options).
-3. environment variables from your machine
-4. configuration file created locally when you log in through [Blaxel CLI](../cli-reference/introduction) (or deploy on Blaxel)
+| Variable | Description |
+|---|---|
+| `BL_WORKSPACE` | Your Blaxel workspace name |
+| `BL_API_KEY` | Your Blaxel API key |
 
-When developing locally, the recommended method is to just **log in to your workspace with Blaxel CLI.** This allows you to run Blaxel SDK functions that will automatically connect to your workspace without additional setup. When you deploy on Blaxel, this connection persists automatically.
+You can create an API key from the [Blaxel console](https://app.blaxel.ai/profile/security). Your workspace name is visible in the URL when you log in to the console (e.g. `app.blaxel.ai/{workspace}`).
 
-When running Blaxel SDK from a remote server that is not Blaxel-hosted, we recommend using environment variables as described in the third option above.
+Set them as environment variables or add them to a `.env` file at the root of your project:
+
+```bash
+export BL_WORKSPACE=my-workspace
+export BL_API_KEY=my-api-key
+```
+
+When developing locally, you can also **log in to your workspace with Blaxel CLI** (as shown above). This allows you to run Blaxel SDK functions that will automatically connect to your workspace without additional setup. When you deploy on Blaxel, authentication is handled automatically — no environment variables needed.
 
 </Accordion>
 
@@ -69,6 +81,10 @@ drive = await DriveInstance.create(
         "labels": {"env": "dev", "project": "my-project"},  # optional; labels
     }
 )
+```
+
+```bash CLI
+bl drive create --name my-drive --region us-was-1
 ```
 
 </CodeGroup>
@@ -102,17 +118,26 @@ drive = await DriveInstance.create_if_not_exists(
 
 ## Mount a drive to a sandbox
 
-Mount a drive to a running sandbox by specifying the `driveName`, the `mountPath` (where the drive will appear in the sandbox's filesystem), and optionally the `drivePath` (a subdirectory within the drive to mount).
+Drives cannot be attached in the sandbox create call. Unlike [volumes](/Sandboxes/Volumes#attach-a-volume-to-a-sandbox), which use `volumes: [{ name, mountPath }]` at creation, drives are mounted afterward. Create or get a drive in the same region as your sandbox, then call `sandbox.drives.mount(...)`.
+
+Specify the `driveName`, the `mountPath` (where the drive will appear in the sandbox's filesystem), and optionally the `drivePath` (a subdirectory within the drive to mount).
 
 <CodeGroup>
 
 ```tsx TypeScript
-import { SandboxInstance } from "@blaxel/core";
+import { SandboxInstance, DriveInstance } from "@blaxel/core";
 
-const sandbox = await SandboxInstance.get("my-sandbox");
+const sandbox = await SandboxInstance.createIfNotExists({
+  name: "my-app",
+  region: "us-was-1",
+});
+const drive = await DriveInstance.createIfNotExists({
+  name: "my-app-data",
+  region: "us-was-1",
+});
 
 await sandbox.drives.mount({
-  driveName: "my-drive",
+  driveName: drive.name,
   mountPath: "/mnt/data",
   drivePath: "/",   // optional; defaults to root of the drive
 });
@@ -120,14 +145,26 @@ await sandbox.drives.mount({
 
 ```python Python
 from blaxel.core import SandboxInstance
+from blaxel.core.drive import DriveInstance
 
-sandbox = await SandboxInstance.get("my-sandbox")
+sandbox = await SandboxInstance.create_if_not_exists({
+    "name": "my-app",
+    "region": "us-was-1",
+})
+drive = await DriveInstance.create_if_not_exists({
+    "name": "my-app-data",
+    "region": "us-was-1",
+})
 
 await sandbox.drives.mount(
-    drive_name="my-drive",
+    drive_name=drive.name,
     mount_path="/mnt/data",
     drive_path="/", # optional; defaults to root of the drive
 )
+```
+
+```bash CLI
+bl drive mount --sandbox my-app --drive my-app-data --mount-path /mnt/data
 ```
 
 </CodeGroup>
@@ -156,7 +193,49 @@ await sandbox.drives.mount(
 )
 ```
 
+```bash CLI
+bl drive mount --sandbox my-sandbox --drive my-drive --mount-path /app/project --drive-path /projects/alpha
+```
+
 </CodeGroup>
+
+<Note>
+  `drivePath` / `drive_path` controls the subtree visible to the sandbox. When combined with [drive permissions](/Agent-drive/Permissions), you can restrict a workload to a specific subfolder of a drive using the `path` field in a permission rule.
+</Note>
+
+### Mount a drive as read-only
+
+You can mount a drive in read-only mode:
+
+<CodeGroup>
+
+```tsx TypeScript
+await sandbox.drives.mount({
+  driveName: "my-drive",
+  mountPath: "/mnt/shared",
+  readOnly: true,
+});
+```
+
+```python Python
+await sandbox.drives.mount(
+    drive_name="my-drive",
+    mount_path="/mnt/shared",
+    read_only=True,
+)
+```
+
+```bash CLI
+bl drive mount --sandbox my-sandbox --drive my-drive --mount-path /mnt/shared --read-only
+```
+
+</CodeGroup>
+
+The same drive can be mounted read-write in one sandbox and read-only in others. However, any write attempt to a drive mounted as read-only will fail with a permission error.
+
+<Note>
+When [drive permissions](/Agent-drive/Permissions) are configured with `mode: "read"`, read-only access is enforced both at the FUSE mount level and at the storage server level. The workload's identity token is validated against the permission rules, preventing unauthorized remounting in read-write mode.
+</Note>
 
 ## List mounted drives
 
@@ -174,29 +253,94 @@ mounts = await sandbox.drives.list()
 print(mounts)
 ```
 
+```bash CLI
+bl drive mounts --sandbox my-sandbox
+```
+
 </CodeGroup>
 
 ## List all drives
+
+To retrieve all drives in your workspace, use the built-in SDK pagination helper functions.
+
+<Note>
+  Pagination is recommended for list operations because retrieving all available resources in a single request is slow and resource-intensive, and therefore does not scale well.
+</Note>
 
 <CodeGroup>
 
 ```tsx TypeScript
 import { DriveInstance } from "@blaxel/core";
 
-const drives = await DriveInstance.list();
+const drives = await DriveInstance.list({ limit: 50 });
+for await (const drive of drives) {
+  console.log(drive.name);
+}
 ```
 
 ```python Python
+import asyncio
 from blaxel.core.drive import DriveInstance
-drives = await DriveInstance.list()
+
+async def main():
+    drives = await DriveInstance.list(limit=50)
+    async for drive in drives.auto_paging_iter():
+        print(drive.name)
+
+asyncio.run(main())
+```
+
+```bash CLI
+bl drive list
 ```
 
 </CodeGroup>
 
-Or via CLI:
+For more information on the SDK pagination helpers, refer to the [SDK reference documentation](/sdk-reference/introduction#pagination).
+
+Pagination is also available via the Management API list endpoint.
+
+Request the first page:
 
 ```bash
-bl get drives
+curl 'https://api.blaxel.ai/v0/drives?limit=50' \
+  -H 'X-Blaxel-Authorization: Bearer YOUR-API-KEY' \
+  -H 'Blaxel-Version: 2026-04-28'
+```
+
+The response includes a `data` array and a `meta` object:
+
+```json
+{
+  "data": [ ... ],
+  "meta": {
+    "hasMore": true,
+    "nextCursor": "...",
+    "total": 24
+  }
+}
+```
+
+Pass `meta.nextCursor` as `cursor` on the next request and repeat until `meta.hasMore` is `false`:
+
+```bash
+curl 'https://api.blaxel.ai/v0/drives?limit=50&cursor=NEXT_CURSOR' \
+  -H 'X-Blaxel-Authorization: Bearer YOUR-API-KEY' \
+  -H 'Blaxel-Version: 2026-04-28'
+```
+
+<Tip>
+  For accounts with multiple workspaces, specify the workspace as an additional request parameter, such as `?workspace=WORKSPACE_NAME&...`, or via an additional `X-Blaxel-Workspace: WORKSPACE_NAME` header in the request.
+</Tip>
+
+For more information, refer to the [API reference documentation](/api-reference/introduction#pagination).
+
+## Get drive details
+
+Retrieve details about a specific drive:
+
+```bash CLI
+bl drive get my-drive
 ```
 
 ## Unmount a drive
@@ -211,6 +355,10 @@ await sandbox.drives.unmount("/mnt/data");
 
 ```python Python
 await sandbox.drives.unmount("/mnt/data")
+```
+
+```bash CLI
+bl drive unmount --sandbox my-sandbox --mount-path /mnt/data
 ```
 
 </CodeGroup>
@@ -241,6 +389,10 @@ drive = await DriveInstance.get("my-drive")
 await drive.delete()
 ```
 
+```bash CLI
+bl drive delete my-drive
+```
+
 </CodeGroup>
 
 
@@ -250,7 +402,7 @@ await drive.delete()
 
 ## Full example
 
-The following example creates a drive, creates a sandbox from the custom sandbox template using its image ID, mounts the drive, writes a file to the mounted path, and reads it back:
+The following example creates a drive, creates a sandbox from a custom sandbox image using its image ID, mounts the drive, writes a file to the mounted path, and reads it back:
 
 <CodeGroup>
 
@@ -264,7 +416,7 @@ const drive = await DriveInstance.createIfNotExists({
 });
 
 // 2. Create a sandbox
-//    Use the image ID of the custom sandbox template
+//    Use the image ID of the custom sandbox image
 const sandbox = await SandboxInstance.createIfNotExists({
   name: "my-agent-sandbox",
   image: "my-sandbox-image-id",
@@ -337,3 +489,12 @@ asyncio.run(main())
 ```
 
 </CodeGroup>
+
+<CardGroup cols={2}>
+  <Card title="Drive permissions" href="/Agent-drive/Permissions">
+    Restrict which sandboxes, agents, or jobs can access a drive.
+  </Card>
+  <Card title="Sandboxes overview" href="/Sandboxes/Overview">
+    Learn about sandbox lifecycle and configuration.
+  </Card>
+</CardGroup>

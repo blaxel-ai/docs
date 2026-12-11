@@ -98,9 +98,9 @@ app.post('/mcp', async (req, res) => {
 });
 
 const port = parseInt(process.env.PORT || '80');
-const host = process.env.HOST || '0.0.0.0';
+const host = process.env.HOST || '::';
 
-app.listen(port, () => {
+app.listen(port, host, () => {
   console.log(`MCP Server running on <http://$>{host}:${port}/mcp`);
 }).on('error', error => {
   console.error('Server error:', error);
@@ -126,7 +126,7 @@ from mcp.server.fastmcp import FastMCP
 mcp = FastMCP(
     "GreetingServer",
     stateless_http=True,
-    host=os.getenv('HOST', "0.0.0.0"),
+    host=os.getenv('HOST', "::"),
     port=os.getenv('PORT', "80")
 )
 
@@ -174,7 +174,7 @@ DEFAULT_CITY = "San Francisco"
 
 - `name`, `workspace`, and `type` fields are optional and serve as default values. Any bl command run in the folder will use these defaults rather than prompting you for input.
 - `[env]` section defines environment variables that the MCP server can access via the SDK. Note that these are NOT [secrets](../Agents/Variables-and-secrets).
-- `[[triggers]]`  and `[triggers.configuration]` sections defines ways to send requests to the MCP servers. You can also make them either private (default) or public (`authenticationType = "public"`).
+- `[[triggers]]` and `[triggers.configuration]` sections define ways to send requests to the MCP servers. You can also make them either private (default) or public (`authenticationType = "public"`).
 
 <AccordionGroup>
 <Accordion title="Define entrypoints in Python" icon="python">
@@ -191,7 +191,7 @@ dev = "npx nodemon --exec uv run python src/server.py"
 ...
 ```
 
-- `prod`:  this is the command that will be used to serve your MCP server
+- `prod`: this is the command that will be used to serve your MCP server
 
 ```bash
 .venv/bin/python3 src/server.py
@@ -203,7 +203,7 @@ dev = "npx nodemon --exec uv run python src/server.py"
 npx nodemon --exec uv run python src/server.py
 ```
 
-This `entrypoint` section is optional. If not specified, Blaxel will automatically detect in the MCP server’s content and configure your server’s startup settings.
+This `entrypoint` section is optional. If not specified, Blaxel will automatically detect the MCP server’s content and configure your server’s startup settings.
 
 </Accordion>
 
@@ -213,12 +213,55 @@ In TypeScript, entrypoints are managed in the `scripts` in the `package.json` fi
 
 - `scripts.start` : start the server locally through the TypeScript command, to avoid having to build the project when developing.
 - `scripts.build` : build the project. It is done automatically when deploying.
-- `scripts.prod` : start the server remotely on Blaxel from the dist folder, the project needs to be have been built before.
+- `scripts.prod` : start the server remotely on Blaxel from the dist folder, the project needs to have been built before.
 - `scripts.dev` : same as start, but with hotreload. It's useful when developing locally, each file change is reflected immediately.
 
 The remaining fields in *package.json* follow standard JavaScript/TypeScript project conventions. Feel free to add any dependencies you need, but keep in mind that devDependencies are only used during the build process and are removed afterwards.
 </Accordion>
 </AccordionGroup>
+
+## List MCP servers
+
+To retrieve all MCP servers in your workspace, use the Management API list endpoint with pagination.
+
+<Note>
+  Pagination is recommended for list operations because retrieving all available resources in a single request is slow and resource-intensive, and therefore does not scale well.
+</Note>
+
+Request the first page:
+
+```bash
+curl 'https://api.blaxel.ai/v0/functions?limit=50' \
+  -H 'X-Blaxel-Authorization: Bearer YOUR-API-KEY' \
+  -H 'Blaxel-Version: 2026-04-28'
+```
+
+The response includes a `data` array and a `meta` object:
+
+```json
+{
+  "data": [ ... ],
+  "meta": {
+    "hasMore": true,
+    "nextCursor": "...",
+    "total": 36
+  }
+}
+```
+
+Pass `meta.nextCursor` as `cursor` on the next request and repeat until `meta.hasMore` is `false`:
+
+```bash
+curl 'https://api.blaxel.ai/v0/functions?limit=50&cursor=NEXT_CURSOR' \
+  -H 'X-Blaxel-Authorization: Bearer YOUR-API-KEY' \
+  -H 'Blaxel-Version: 2026-04-28'
+```
+
+<Tip>
+  For accounts with multiple workspaces, specify the workspace as an additional request parameter, such as `?workspace=WORKSPACE_NAME&...`, or via an additional `X-Blaxel-Workspace: WORKSPACE_NAME` header in the request.
+</Tip>
+
+For more information, refer to the [API reference documentation](/api-reference/introduction#pagination).
 
 <Card title="Deploy your MCP server" icon="rocket" href="/Functions/Deploy-a-function">
 Read our complete guide for deploying your custom MCP server on Blaxel.

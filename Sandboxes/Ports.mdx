@@ -2,7 +2,7 @@
 
 title: 'Ports'
 
-description: 'Expose specific ports on your sandbox and connect to them.'
+description: 'Expose specific TCP ports on a Blaxel sandbox so external clients can connect to web servers, dev servers, or other services running inside it.'
 
 ---
 
@@ -24,10 +24,10 @@ You can expose and use any other port on your sandbox.
 To whitelist sandbox traffic in your network, you can [retrieve the public IP addresses](/Infrastructure/Regions#public-ip-addresses) used by Blaxel.
 </Note>
 
-You can expose specific non-reserved ports [**when creating a new sandbox**](Overview) by using the `ports` parameter. This allows you to access these ports from outside the sandbox.
+You can expose specific non-reserved ports [**when creating a new sandbox**](/Sandboxes/Overview) by using the `ports` parameter. This allows you to access these ports from outside the sandbox via the sandbox API.
 
 <Note>
-  If you plan to access the sandbox on a specific port, typically using a [preview URL](/Sandboxes/Preview-url), you **must** expose the port at sandbox creation time. It is currently not possible to expose sandbox ports post-creation.
+  You only need to expose ports at sandbox creation time if you plan to access the port via the sandbox API. For access via [preview URL](./Preview-url), ports are dynamically opened as needed.
 </Note>
 
 <CodeGroup>
@@ -85,7 +85,55 @@ Generally speaking:
 
 ### Via SDK
 
-This option requires your request to be [authenticated](../Security/Access-tokens).
+<Tabs>
+<Tab title="sandbox.fetch() (recommended)">
+
+<Note>
+  Available in `@blaxel/core` >= 0.2.79 (Node.js) and `blaxel` >= 0.2.49 (Python).
+</Note>
+
+The SDK provides a built-in `fetch` method that handles authentication and proxies requests through the sandbox's `/port/{port}` endpoint.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { SandboxInstance } from "@blaxel/core";
+
+const sandbox = await SandboxInstance.get("my-sandbox");
+
+// Fetch a resource on port 3000
+const response = await sandbox.fetch(3000);
+console.log(await response.text());
+
+// Fetch with a specific path
+const apiResponse = await sandbox.fetch(3000, "/api/health");
+console.log(await apiResponse.json());
+```
+
+```python Python
+from blaxel.core import SandboxInstance
+
+sandbox = await SandboxInstance.get("my-sandbox")
+
+# Fetch a resource on port 3000
+response = await sandbox.fetch(3000)
+print(response.text)
+
+# Fetch with a specific path
+api_response = await sandbox.fetch(3000, "/api/health")
+print(api_response.json())
+
+# Fetch with a custom HTTP method
+post_response = await sandbox.fetch(3000, "/api/data", method="POST", json={"key": "value"})
+print(post_response.json())
+```
+
+</CodeGroup>
+
+</Tab>
+<Tab title="Manual URL (older SDKs)">
+
+For older SDK versions, you can construct the port URL manually. This requires your request to be [authenticated](../Security/Access-tokens).
 
 <CodeGroup>
 
@@ -95,14 +143,13 @@ import { SandboxInstance } from "@blaxel/core";
 // Connect to existing sandbox
 const sandbox = await SandboxInstance.get("my-sandbox")
 
-// Assume port 3000
-const portNumber = 3000;
-
 // Get URL for port access
-const url = `${sandbox.metadata.url}/port/${portNumber}`
+const url = `${sandbox.metadata.url}/port/3000`
 
 // Use the URL with authenticated requests
-// Example: const response = await fetch(url, { headers: { 'Authorization': 'Bearer YOUR_TOKEN' } })
+const response = await fetch(url, {
+  headers: { 'Authorization': 'Bearer YOUR_TOKEN' }
+})
 ```
 
 ```python Python
@@ -112,16 +159,17 @@ import requests
 # Connect to existing sandbox
 sandbox = await SandboxInstance.get("my-sandbox")
 
-# Assume port 3000
-port_number = 3000;
-
 # Get URL for port access
-url = f"{sandbox.metadata.url}/port/{port_number}"
+url = f"{sandbox.metadata.url}/port/3000"
 
 # Use the URL with authenticated requests
-# Example: response = requests.get(url, headers={ "Authorization": f"Bearer YOUR_TOKEN" })
+response = requests.get(url, headers={ "Authorization": f"Bearer YOUR_TOKEN" })
 ```
+
 </CodeGroup>
+
+</Tab>
+</Tabs>
 
 <Card title="Create preview URLs" icon="eye" href="/Sandboxes/Preview-url">
 Expose applications running within the sandbox via a direct preview URL.

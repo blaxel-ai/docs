@@ -2,7 +2,7 @@
 
 title: 'Deploy custom MCP servers'
 
-description: 'Host your custom MCP Servers on Blaxel as serverless autoscalable endpoints.'
+description: 'Host custom MCP servers on Blaxel as serverless, autoscalable endpoints with the CLI, GitHub integration, or Dockerfile-based deployments.'
 
 ---
 
@@ -54,7 +54,7 @@ bl serve
 
 You can then create an MCP Client to communicate with your server. When testing locally, communication happens over stdio, but when deployed on Blaxel, your server will use streamable HTTP instead.
 
-Add the flag `--hotreload`  to get live changes.
+Add the flag `--hotreload` to get live changes.
 
 ```bash
 bl serve --hotreload
@@ -73,7 +73,7 @@ Run the following command to build and deploy the MCP server on Blaxel:
 ```bash
 bl deploy
 ```
-You can alternatively use `bl push` to build and push the MCP container image to the Blaxel registry without creating or updating the deployment. This is useful for preparing images in advance.
+You can alternatively use `bl push` to build and push the MCP container image to the Blaxel registry. `bl push` only publishes the image; it does not create a new sandbox deployment, update existing deployments, or restart running processes. This is useful for preparing images in advance.
 
 
 You can now [connect to the MCP server](/Functions/Invoke-functions) either from an agent on Blaxel (using the Blaxel SDK), or from an external client that supports HTTP.
@@ -203,7 +203,7 @@ DEFAULT_CITY = "San Francisco"
 
 - `name`, `workspace`, and `type` fields are optional and serve as default values. Any bl command run in the folder will use these defaults rather than prompting you for input.
 - `[env]` section defines environment variables that the MCP server can access via the SDK. Note that these are NOT [secrets](../Agents/Variables-and-secrets).
-- `[[triggers]]`  and `[triggers.configuration]` sections defines ways to send requests to the MCP servers. You can also make them either private (default) or public (`authenticationType = "public"`).
+- `[[triggers]]` and `[triggers.configuration]` sections define ways to send requests to the MCP servers. You can also make them either private (default) or public (`authenticationType = "public"`).
 
 <AccordionGroup>
 <Accordion title="Define entrypoints in Python" icon="python">
@@ -220,7 +220,7 @@ dev = "npx nodemon --exec uv run python src/server.py"
 ...
 ```
 
-- `prod`:  this is the command that will be used to serve your MCP server
+- `prod`: this is the command that will be used to serve your MCP server
 
 ```bash
 .venv/bin/python3 src/server.py
@@ -232,7 +232,7 @@ dev = "npx nodemon --exec uv run python src/server.py"
 npx nodemon --exec uv run python src/server.py
 ```
 
-This `entrypoint` section is optional. If not specified, Blaxel will automatically detect in the MCP server’s content and configure your server’s startup settings.
+This `entrypoint` section is optional. If not specified, Blaxel will automatically detect the MCP server’s content and configure your server’s startup settings.
 
 </Accordion>
 
@@ -242,7 +242,7 @@ In TypeScript, entrypoints are managed in the `scripts` in the `package.json` fi
 
 - `scripts.start` : start the server locally through the TypeScript command, to avoid having to build the project when developing.
 - `scripts.build` : build the project. It is done automatically when deploying.
-- `scripts.prod` : start the server remotely on Blaxel from the dist folder, the project needs to be have been built before.
+- `scripts.prod` : start the server remotely on Blaxel from the dist folder, the project needs to have been built before.
 - `scripts.dev` : same as start, but with hotreload. It's useful when developing locally, each file change is reflected immediately.
 
 The remaining fields in *package.json* follow standard JavaScript/TypeScript project conventions. Feel free to add any dependencies you need, but keep in mind that devDependencies are only used during the build process and are removed afterwards.
