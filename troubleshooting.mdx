@@ -90,7 +90,7 @@ The `code` field of the error tells you which limit was reached:
 
 - `QUOTA_EXCEEDED`: your account reached a quota of its tier, such as its number of sandboxes. Delete sandboxes you no longer need or [move to a higher tier](/Security/Quotas).
 - `WORKSPACE_RATE_LIMIT_EXCEEDED`: too many sandboxes are being created at the same time in the workspace. Wait for earlier creations to finish, then retry.
-- `RATE_LIMIT_EXCEEDED`: Blaxel is handling too many sandbox creations at the moment. Retry with exponential backoff.
+- `REGION_RATE_LIMIT_EXCEEDED`: the region is handling too many sandbox creations at the moment. Wait the number of seconds in the `Retry-After` header, then retry. Earlier API versions sent this limit as `RATE_LIMIT_EXCEEDED`.
 
 <RateLimits />
 
@@ -181,6 +181,8 @@ Two related errors can also occur:
 To resolve this error, first confirm the workspace name in your request matches a workspace you (or the service account) have access to. Also check your [role in that workspace](/Security/Workspace-access-control) and ask a workspace administrator to grant the required role if it's missing or insufficient.
 
 Personal API keys and OAuth logins grant access to every workspace you belong to, while [service account](/Security/Service-accounts) API keys and client-credentials tokens are scoped to a single workspace. Ensure that you're using credentials that are actually valid for the workspace you're targeting.
+
+A `403` without a JSON error body (`403 Request blocked`, an HTML page or an empty body) has a different cause: the network edge's abuse protection refused the request before the API could check the credentials. Sending too many requests gets a `429` with the code `RATE_LIMITED` instead: slow down, for example by polling less often, and retry after the number of seconds in the `Retry-After` header. See [rate limits](/Security/Quotas#rate-limits).
 
 ## Sandbox commands return a `404 WORKSPACE_NOT_FOUND` error
 
