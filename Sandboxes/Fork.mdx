@@ -457,14 +457,15 @@ A fork boots a copy of its source's memory, so it keeps the source's proxy setup
 The rules are the fork's own copy. To give a fork its own credentials or domain filters, [update its network configuration](/Sandboxes/Proxy#update-proxy-configuration) once the fork exists. The update replaces the fork's rules only: the source and the other forks keep theirs.
 
 ```bash HTTP API
-# Fork the sandbox, then give the fork its own API key
-curl -X POST https://api.blaxel.ai/v0/sandboxes/my-sandbox/fork \
+# Fork the sandbox, then give the fork its own API key.
+# --fail and && stop before the update if the fork is refused,
+# for example because a sandbox named my-sandbox-copy already exists.
+curl --fail -X POST https://api.blaxel.ai/v0/sandboxes/my-sandbox/fork \
   -H "Authorization: Bearer $BL_API_KEY" \
   -H "X-Blaxel-Workspace: my-workspace" \
   -H "Content-Type: application/json" \
-  -d '{ "targetType": "sandbox", "targetName": "my-sandbox-copy" }'
-
-curl -X PUT https://api.blaxel.ai/v0/sandboxes/my-sandbox-copy \
+  -d '{ "targetType": "sandbox", "targetName": "my-sandbox-copy" }' &&
+curl --fail -X PUT https://api.blaxel.ai/v0/sandboxes/my-sandbox-copy \
   -H "Authorization: Bearer $BL_API_KEY" \
   -H "X-Blaxel-Workspace: my-workspace" \
   -H "Content-Type: application/json" \
@@ -472,6 +473,7 @@ curl -X PUT https://api.blaxel.ai/v0/sandboxes/my-sandbox-copy \
     "metadata": { "name": "my-sandbox-copy" },
     "spec": {
       "network": {
+        "allowedDomains": ["api.example.com"],
         "proxy": {
           "routing": [
             {
@@ -486,7 +488,7 @@ curl -X PUT https://api.blaxel.ai/v0/sandboxes/my-sandbox-copy \
   }'
 ```
 
-As with any proxy update, the update replaces the whole `network` configuration: include every rule, domain filter and secret the fork should keep.
+As with any proxy update, the update replaces the whole `network` configuration: include every rule, domain filter and secret the fork should keep. The example keeps the source's domain allowlist; an update that leaves out a domain filter removes it from the fork, which can then reach domains the source could not.
 
 **A fork of a sandbox created without the proxy** has no proxy, like its source. An update that adds proxy rules to it is refused with [`NETWORK_PROXY_NOT_ENABLED`](/troubleshooting/error-codes#network-proxy-not-enabled). Create a new sandbox with the proxy settings instead.
 
