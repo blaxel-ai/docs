@@ -10,7 +10,7 @@ Sandbox creation can fail when your application sends multiple requests to creat
 You may receive either of these errors:
 
 - `SANDBOX_ALREADY_EXISTS (409)`
-- `CLUSTER_RATE_LIMIT_EXCEEDED (429)`: the region is handling too many creations at once. Wait the number of seconds in the `Retry-After` header, then retry. Earlier API versions sent this limit as `RATE_LIMIT_EXCEEDED`.
+- `REGION_RATE_LIMIT_EXCEEDED (429)`: the region is handling too many creations at once. Wait the number of seconds in the `Retry-After` header, then retry. Earlier API versions sent this limit as `RATE_LIMIT_EXCEEDED`.
 
 ## Root cause
 
