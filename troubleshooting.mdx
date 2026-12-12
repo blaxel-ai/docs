@@ -90,7 +90,7 @@ The `code` field of the error tells you which limit was reached:
 
 - `QUOTA_EXCEEDED`: your account reached a quota of its tier, such as its number of sandboxes. Delete sandboxes you no longer need or [move to a higher tier](/Security/Quotas).
 - `WORKSPACE_RATE_LIMIT_EXCEEDED`: too many sandboxes are being created at the same time in the workspace. Wait for earlier creations to finish, then retry.
-- `CLUSTER_RATE_LIMIT_EXCEEDED`: the region is handling too many sandbox creations at the moment. Wait the number of seconds in the `Retry-After` header, then retry. Earlier API versions sent this limit as `RATE_LIMIT_EXCEEDED`.
+- `REGION_RATE_LIMIT_EXCEEDED`: the region is handling too many sandbox creations at the moment. Wait the number of seconds in the `Retry-After` header, then retry. Earlier API versions sent this limit as `RATE_LIMIT_EXCEEDED`.
 
 <RateLimits />
 
