@@ -273,28 +273,19 @@ finished = await sandbox.process.wait("long-task", max_wait=600000)
 print(finished.status, finished.exit_code)
 ```
 
+```bash HTTP API
+# Wait up to 119 seconds. Call again while "status" is "running".
+curl "$SANDBOX_URL/process/long-task/wait?timeout=119" \
+  -H "Authorization: Bearer $BL_API_KEY"
+```
+
 </CodeGroup>
 
 `maxWait` / `max_wait` is in milliseconds and defaults to 60 seconds. When it elapses, `process.wait()` throws a timeout error, but the process keeps running.
 
 `process.wait()` does not poll. Each call to the sandbox holds the request open until the process ends, for up to 119 seconds, and the SDK chains these calls until the process ends or `maxWait` elapses. The `interval` parameter only applies to older sandboxes that don't support this endpoint, where the SDK falls back to polling.
 
-### Wait over the Sandbox API
-
-Without the SDK, call `GET /process/{identifier}/wait` on the sandbox, where `{identifier}` is the process name or PID. The request stays open until the process ends or the `timeout` query parameter (in seconds) elapses, then returns the same process object as `GET /process/{identifier}`:
-
-```shell
-curl "$SANDBOX_URL/process/long-task/wait?timeout=119" \
-  -H "Authorization: Bearer $BL_API_KEY"
-```
-
-Here `$SANDBOX_URL` is the sandbox URL, in the format `https://sbx-{resource_name}-{workspace_id}.{region_id}.bl.run`.
-
-- `timeout` defaults to 119 seconds, which is also the maximum. Larger values are capped to 119.
-- If the process is still running when the timeout elapses, the response has `"status": "running"`. Call the endpoint again to keep waiting.
-- The endpoint returns `404` if no process matches the identifier.
-
-This replaces polling `GET /process/{identifier}` in a loop. To avoid holding a connection open at all, [get notified when the process exits](#get-notified-when-a-process-exits) instead.
+Over the HTTP API, `GET /process/{identifier}/wait` takes the process name or PID and returns the same process object as `GET /process/{identifier}`. `$SANDBOX_URL` is the sandbox URL, in the format `https://sbx-{resource_name}-{workspace_id}.{region_id}.bl.run`. The `timeout` query parameter is in seconds, defaults to 119 and is capped at 119. If the process is still running when it elapses, the response has `"status": "running"`; call the endpoint again to keep waiting. The endpoint returns `404` if no process matches the identifier. To avoid holding a connection open at all, [get notified when the process exits](#get-notified-when-a-process-exits) instead.
 
 ## Get notified when a process exits
 
