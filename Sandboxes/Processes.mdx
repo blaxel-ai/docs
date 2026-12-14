@@ -312,12 +312,14 @@ curl -X POST "$SANDBOX_URL/process" \
     "name": "train",
     "command": "python train.py",
     "keepAlive": true,
+    "timeout": 0,
     "callbackUrl": "https://example.com/hooks/process",
     "callbackSecret": "'"$CALLBACK_SECRET"'"
   }'
 ```
 
-- `callbackUrl` must be an absolute `http` or `https` URL.
+- `keepAlive: true` keeps the sandbox awake while the process runs. `timeout: 0` turns off the [default 10-minute auto-kill](#sandbox-keep-alive) for `keepAlive` processes, so a long job is not cut short.
+- `callbackUrl` must be an absolute `http` or `https` URL. Use `https`: the event includes the process command, and a plain `http` request exposes it on the network.
 - `callbackSecret` is required with `callbackUrl` and must be at least 32 characters. The API never returns it.
 - The webhook is sent once, when the process ends for good. A process started with `restartOnFailure` sends it after its last restart, not on each restart.
 
@@ -346,7 +348,9 @@ X-Blaxel-Signature: sha256=<hex>
 X-Blaxel-Timestamp: <unix timestamp>
 ```
 
-`X-Blaxel-Signature` is the HMAC-SHA256 of the raw request body, keyed with `callbackSecret` and hex-encoded. Check it before you trust the payload. The signature uses the same format as [asynchronous agent callbacks](/Agents/Asynchronous-triggers#verify-a-callback-using-its-signature), so the SDK verification helper works:
+`X-Blaxel-Signature` is the HMAC-SHA256 of the raw request body, keyed with `callbackSecret` and hex-encoded. Check it before you trust the payload. The signature uses the same format as [asynchronous agent callbacks](/Agents/Asynchronous-triggers#verify-a-callback-using-its-signature), so the SDK verification helper works.
+
+The `X-Blaxel-Timestamp` header is not signed, but the `timestamp` field in the body is. To reject replayed events, check that the body `timestamp` is recent, and ignore events for a `pid` and `completedAt` you have already handled:
 
 <CodeGroup>
 
