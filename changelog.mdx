@@ -7,6 +7,14 @@ description: 'Chronological log of all Blaxel platform updates, new feature rele
   [Subscribe to this changelog's RSS feed](https://docs.blaxel.ai/changelog/rss.xml) for automated notifications of platform changes and new features.
 </Tip>
 
+<Update label="2026-12-14">
+
+### Copy sandbox files without overwriting
+
+`sandbox.fs.cp` can [copy without overwriting](/Sandboxes/Filesystem#copy-without-overwriting) an existing target. Pass `noOverwrite: true` (`no_overwrite=True` in Python): the copy fails with `SandboxFileExistsError` (`FileExistsError` in Python) and leaves the target unchanged, even when another copy races for it. The default `cp` still overwrites. Available in `@blaxel/core` 0.3.41 and `blaxel` 0.4.23.
+
+</Update>
+
 <Update label="2026-11-17">
 
 ### Update sandbox variables with the SDK
