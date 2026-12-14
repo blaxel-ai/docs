@@ -252,17 +252,14 @@ const tree = await sandbox.fs.readTree("/blaxel/app/schemas", {
   excludeDirs: ["node_modules"],
   maxFiles: 20,
 });
-for (const file of tree.files) {
-  console.log(file.path, file.content);
-}
+const contents = new Map(tree.files.map((file) => [file.path, file.content]));
 ```
 
 ```python Python
 tree = await sandbox.fs.read_tree(
     "/blaxel/app/schemas", patterns=["*.json"], exclude_dirs=["node_modules"], max_files=20
 )
-for file in tree.files:
-    print(file.path, file.content)
+contents = {file.path: file.content for file in tree.files}
 ```
 
 </CodeGroup>
