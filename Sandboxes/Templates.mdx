@@ -1800,23 +1800,89 @@ With `slim = false`, the image keeps caches, documentation, headers, and build t
 
 ## Clean up unused images
 
-Use the Blaxel Console to delete unused image tags in bulk and free image storage. This is useful after repeated builds or when you approach your total image-size quota. Check your account's limits on the [Quotas page](https://app.blaxel.ai/account/quotas).
+Delete unused image tags in bulk to free image storage, from the Blaxel Console or the API. This is useful after repeated builds or when you approach your total image-size quota. Check your account's limits on the [Quotas page](https://app.blaxel.ai/account/quotas).
 
 Cleanup applies to the selected workspace, across resource types, not only sandbox images. Image tags referenced by existing resources are kept, including those used by sandboxes on standby. Unused tags can be deleted even when another tag of the same image is still in use.
 
+Two options control what a cleanup deletes:
+
+- Keep latest: the most recently created tag of each image is never deleted, so no image is removed completely. Use it when you create sandboxes from a template on demand and delete them afterwards. Between runs no resource references the template, so a cleanup without this option deletes all of its tags and the next sandbox creation fails.
+- Dry run: the cleanup selects the same tags as a real run but deletes nothing, and returns the list of tags it would delete.
+
 <Warning>
-  Cleanup permanently deletes unused image tags and cannot be undone. An image pushed with `bl push` but not referenced by a resource can be deleted, even if you plan to use it later. Review any images or old tags you want to keep for future deployments before confirming.
+  Cleanup permanently deletes unused image tags and cannot be undone. An image pushed with `bl push` but not referenced by a resource can be deleted, even if you plan to use it later. Run a dry run and review the images it lists before you confirm.
 </Warning>
 
-To clean up images:
+### Blaxel Console
+
+The console runs a dry run before it deletes anything, and keeps the latest tag of every image by default.
 
 1. Open the [Blaxel Console](https://app.blaxel.ai) and select the workspace you want to clean up.
 2. In the sidebar, open Sandboxes > Images. Review the images and their Total size values.
-3. Click Cleanup Unused to open the Cleanup Unused Images dialog.
-4. Review the warning and type `cleanup` in the confirmation field.
-5. Click Cleanup Images to delete unused image tags.
+3. Click Cleanup Unused to open the Cleanup Unused Images dialog. The dialog lists the images affected. An image that would lose every tag is marked Completely removed. The others show how many tags are deleted and how many are kept.
+4. Leave Keep the latest tag of every image checked to keep one tag of each image. Clear it to also delete images whose tags are all unused. The list updates when you change the option.
+5. Type `cleanup` in the confirmation field.
+6. Click Cleanup Images to delete the listed tags. The dialog deletes them in batches. Keep it open until it finishes, or click Stop to end after the current batch.
 
 The image list refreshes after cleanup. If image storage is still near your quota, review the remaining images and their tags to identify what you still need. Cleanup does not delete your sandboxes or other resources.
+
+### API and Go SDK
+
+Call `DELETE /v0/images` with two optional query parameters. Both default to `false`, so a call without them deletes every unused tag, as before.
+
+| Parameter | Description |
+| --- | --- |
+| `dryRun` | List the tags a cleanup would delete, without deleting anything. |
+| `keepLatest` | Never delete the most recently created tag of each image. |
+
+Run a dry run first:
+
+<CodeGroup>
+
+```bash HTTP API
+curl -X DELETE "https://api.blaxel.ai/v0/images?dryRun=true&keepLatest=true" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: $BL_WORKSPACE"
+```
+
+```go Go
+import (
+    blaxel "github.com/blaxel-ai/sdk-go"
+)
+
+plan, err := client.Images.Cleanup(ctx, blaxel.ImageCleanupParams{
+    DryRun:     blaxel.Bool(true),
+    KeepLatest: blaxel.Bool(true),
+})
+```
+
+</CodeGroup>
+
+The response lists each image the cleanup deletes tags from:
+
+```json
+{
+  "deleted": 3,
+  "remaining": 0,
+  "hasMore": false,
+  "images": [
+    {
+      "resourceType": "sandbox",
+      "name": "my-template",
+      "tags": ["v1", "v2"],
+      "keptTags": 1,
+      "fullyRemoved": false
+    }
+  ],
+  "message": "Dry run: 3 unused image tag(s) would be deleted"
+}
+```
+
+- `deleted`: the number of tags deleted, or on a dry run the number of tags that would be deleted
+- `images`: for each image, the tags deleted (`tags`), the number of tags it keeps (`keptTags`), and whether it is removed completely (`fullyRemoved`)
+- `hasMore`: `true` when the call stopped on its time limit before every unused tag was deleted
+
+To delete the tags, send the same request without `dryRun`, with the same `keepLatest` value. One call runs for a limited time. Repeat it while `hasMore` is `true`. A dry run has no time limit and returns the full list in one call. The Go SDK exposes these options from version 0.30.0. See the [API reference](/api-reference/images/cleanup-unused-container-images) for the full schema.
 
 ## Share images across workspaces and accounts
 
