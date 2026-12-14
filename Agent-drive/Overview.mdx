@@ -237,6 +237,37 @@ The same drive can be mounted read-write in one sandbox and read-only in others.
 When [drive permissions](/Agent-drive/Permissions) are configured with `mode: "read"`, read-only access is enforced both at the FUSE mount level and at the storage server level. The workload's identity token is validated against the permission rules, preventing unauthorized remounting in read-write mode.
 </Note>
 
+## Consistency between sandboxes
+
+When several sandboxes mount the same drive, a write becomes visible to the others only after the writing process calls `close()` or `fsync()` on the file. Until then, the data stays buffered in the writer's mount and other sandboxes keep seeing the previous content.
+
+Once the file is closed or synced, the change is pushed to every sandbox mounting the drive. It usually shows up in under a second.
+
+- A new file appears in other sandboxes as soon as it is created. Its content appears after the writer closes or syncs it.
+- A paused sandbox doesn't receive changes while it is paused. It catches up when it resumes.
+- A process that keeps a file open, such as a log writer or an append loop, must call `fsync()` regularly. Otherwise other sandboxes see none of its writes until the file is closed.
+
+### Make a write visible without closing the file
+
+<CodeGroup>
+
+```tsx Node.js
+await handle.write(data);
+await handle.sync();
+```
+
+```python Python
+f.write(data)
+f.flush()
+os.fsync(f.fileno())
+```
+
+```bash Shell
+sync /mnt/data/path/to/file
+```
+
+</CodeGroup>
+
 ## List mounted drives
 
 List all drives currently mounted to a sandbox:
