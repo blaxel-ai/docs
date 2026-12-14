@@ -300,11 +300,31 @@ This replaces polling `GET /process/{identifier}` in a loop. To avoid holding a 
 
 Pass `callbackUrl` and `callbackSecret` when you start a process. When the process ends, the sandbox sends a signed `POST` request to `callbackUrl`, so you don't need to keep a connection open to know when it is done.
 
-<Note>
-  The exit webhook is available through the Sandbox API only. The Blaxel SDKs don't expose `callbackUrl` and `callbackSecret` on `process.exec()` yet.
-</Note>
+<CodeGroup>
 
-```shell
+```typescript TypeScript
+await sandbox.process.exec({
+  name: "train",
+  command: "python train.py",
+  keepAlive: true,
+  timeout: 0,
+  callbackUrl: "https://example.com/hooks/process",
+  callbackSecret: process.env.CALLBACK_SECRET,
+});
+```
+
+```python Python
+await sandbox.process.exec({
+    "name": "train",
+    "command": "python train.py",
+    "keep_alive": True,
+    "timeout": 0,
+    "callback_url": "https://example.com/hooks/process",
+    "callback_secret": os.environ["CALLBACK_SECRET"],
+})
+```
+
+```shell Sandbox API
 curl -X POST "$SANDBOX_URL/process" \
   -H "Authorization: Bearer $BL_API_KEY" \
   -H "Content-Type: application/json" \
@@ -318,12 +338,14 @@ curl -X POST "$SANDBOX_URL/process" \
   }'
 ```
 
-- `keepAlive: true` keeps the sandbox awake while the process runs. `timeout: 0` turns off the [default 10-minute auto-kill](#sandbox-keep-alive) for `keepAlive` processes, so a long job is not cut short.
+</CodeGroup>
+
+- `keepAlive` keeps the sandbox awake while the process runs. A `timeout` of `0` turns off the [default 10-minute auto-kill](#sandbox-keep-alive) for `keepAlive` processes, so a long job is not cut short.
 - `callbackUrl` must be an absolute `http` or `https` URL. Use `https`: the event includes the process command, and a plain `http` request exposes it on the network.
 - `callbackSecret` is required with `callbackUrl` and must be at least 32 characters. The API never returns it.
 - The webhook is sent once, when the process ends for good. A process started with `restartOnFailure` sends it after its last restart, not on each restart.
 
-The request body is a `process.exited` event:
+The request body is a `process.exited` event. The SDKs type it as `ProcessExitedEvent`:
 
 ```json
 {
@@ -340,6 +362,8 @@ The request body is a `process.exited` event:
 }
 ```
 
+`status` is `completed`, `failed`, `killed` or `stopped`. `timestamp` is the send time in Unix seconds.
+
 The request carries these headers:
 
 ```http
@@ -348,56 +372,62 @@ X-Blaxel-Signature: sha256=<hex>
 X-Blaxel-Timestamp: <unix timestamp>
 ```
 
-`X-Blaxel-Signature` is the HMAC-SHA256 of the raw request body, keyed with `callbackSecret` and hex-encoded. Check it before you trust the payload. The signature uses the same format as [asynchronous agent callbacks](/Agents/Asynchronous-triggers#verify-a-callback-using-its-signature), so the SDK verification helper works.
+`X-Blaxel-Signature` is the HMAC-SHA256 of the raw request body, keyed with `callbackSecret` and hex-encoded. Check it before you trust the payload.
 
-The `X-Blaxel-Timestamp` header is not signed, but the `timestamp` field in the body is. To reject replayed events, check that the body `timestamp` is recent, and ignore events for a `pid` and `completedAt` you have already handled:
+Use `verifyProcessExitedWebhook()` in TypeScript or `verify_process_exited_webhook()` in Python. It checks the signature on the raw body, rejects events whose signed `timestamp` is more than 5 minutes old, and returns the typed event. It throws (TypeScript) or raises `ValueError` (Python) when a check fails:
 
 <CodeGroup>
 
 ```typescript TypeScript
 import express from "express";
-import { verifyWebhookFromRequest } from "@blaxel/core";
+import { verifyProcessExitedWebhook } from "@blaxel/core";
 
 const app = express();
 const CALLBACK_SECRET = process.env.CALLBACK_SECRET!;
 
+// Keep the raw body: the signature covers the exact bytes sent.
 app.use(express.text({ type: "application/json" }));
 
-app.post("/hooks/process", (req, res) => {
-  if (!verifyWebhookFromRequest(req, CALLBACK_SECRET)) {
-    return res.status(401).json({ error: "Invalid signature" });
+app.post("/hooks/process", async (req, res) => {
+  let event;
+  try {
+    event = verifyProcessExitedWebhook(req, CALLBACK_SECRET);
+  } catch {
+    return res.status(401).end();
   }
 
-  const event = JSON.parse(req.body);
-  console.log(event.name, event.status, event.exitCode);
-  res.json({ received: true });
+  await handleProcessExit(event.pid, event.status, event.exitCode);
+  res.status(204).end();
 });
 ```
 
 ```python Python
-from flask import Flask, request, jsonify
-from blaxel.core import verify_webhook_from_request
 import os
 
-app = Flask(__name__)
+from blaxel.core import verify_process_exited_webhook
+from fastapi import FastAPI, HTTPException, Request, Response
+
+app = FastAPI()
 CALLBACK_SECRET = os.environ["CALLBACK_SECRET"]
 
-class ReqWrapper:
-    def __init__(self, req):
-        self.body = req.get_data()
-        self.headers = {k.lower(): v for k, v in req.headers.items()}
-
 @app.post("/hooks/process")
-def process_exited():
-    if not verify_webhook_from_request(ReqWrapper(request), CALLBACK_SECRET):
-        return jsonify({"error": "Invalid signature"}), 401
+async def process_exited(request: Request):
+    try:
+        event = verify_process_exited_webhook(
+            await request.body(),
+            request.headers.get("x-blaxel-signature", ""),
+            CALLBACK_SECRET,
+        )
+    except ValueError:
+        raise HTTPException(status_code=401)
 
-    event = request.json
-    print(event["name"], event["status"], event["exitCode"])
-    return jsonify({"received": True})
+    await handle_process_exit(event.pid, event.status, event.exit_code)
+    return Response(status_code=204)
 ```
 
 </CodeGroup>
+
+The signature uses the same format as [asynchronous agent callbacks](/Agents/Asynchronous-triggers#verify-a-callback-using-its-signature). Without the SDK, compute the HMAC-SHA256 of the raw body yourself, compare it in constant time, and check that the body `timestamp` is recent: the `X-Blaxel-Timestamp` header is not signed. To ignore duplicates, track the `pid` and `completedAt` of events you have already handled.
 
 Return a `2xx` status to acknowledge the webhook. The sandbox stays awake until delivery succeeds or gives up, and handles failures as follows:
 
