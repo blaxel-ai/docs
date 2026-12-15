@@ -107,6 +107,8 @@ Choose storage based on durability and sharing needs:
 
 As a rule of thumb: if the data only needs to survive the current sandbox session, use the sandbox filesystem. If it needs to outlive the sandbox but only one sandbox will ever touch it at a time, use a Volume. If more than one sandbox or agent needs to read or write it at the same time, use Agent Drive. Because the sandbox filesystem is not replicated or durable, if the data is not easily recreated, use a Volume or Agent Drive instead of relying on it alone.
 
+When many sandboxes read the same large dataset, such as a code index or a source tree, see [Choose storage for data that many sandboxes read](/Sandboxes/Shared-read-data).
+
 For a deeper comparison, see [Choose the right storage for your Blaxel agents](https://blaxel.ai/blog/choose-the-right-storage-for-your-blaxel-agents).
 
 ## The Blaxel powerhouse

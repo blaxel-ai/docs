@@ -1,0 +1,146 @@
+---
+title: 'Choose storage for data that many sandboxes read'
+sidebarTitle: 'Data many sandboxes read'
+description: 'Compare Agent Drive, volumes, custom images and forks for a large dataset built once and read by many Blaxel sandboxes, such as a code index or a source tree.'
+---
+
+Some workloads build a large dataset once, then run many sandboxes that only read it. Examples are a prebuilt code search index, a set of cloned repositories, or a model's reference data. This page helps you pick where that data lives, and what each option costs in speed, memory and update time.
+
+## Decision guide
+
+Answer these questions in order. Stop at the first match.
+
+- The data changes often, or many sandboxes read it at the same time: use [Agent Drive](#agent-drive), mounted read-only.
+- The data and the rest of the image stay under 3 GB, and the data changes rarely: [bake it into the image](#bake-the-data-into-the-image).
+- Each sandbox needs its own writable copy, or needs local-disk reads, and you run few sandboxes at once: create one [volume per sandbox from a volume template](#one-volume-per-sandbox-from-a-template).
+- The sandboxes also need a warm process, such as an index server already loaded: [fork a prepared sandbox](#snapshots-and-forks), with the data in the image or on a drive.
+
+<Warning>
+  Do not copy a large dataset into the sandbox filesystem at runtime. Files written at runtime live in the sandbox's memory, so a 60 GB dataset needs more than 60 GB of memory in every sandbox, and in every fork.
+</Warning>
+
+## Compare the options
+
+| | Agent Drive | Volume per sandbox | Image | Fork |
+|---|---|---|---|---|
+| Copies of the data | One, shared | One per sandbox | One per image revision | One per fork, in memory |
+| Sandboxes per copy | Many | One | Many | One |
+| Read speed | Network, with a small local cache | Local block storage | Local | Memory |
+| Update | Write once, readers see it in about a second | Recreate each volume and sandbox | Rebuild and push the image, then create new sandboxes | Prepare a new source sandbox |
+| Status | Private preview, `us-was-1` only | Generally available | Generally available | Private preview, Carbon only |
+
+## Agent Drive
+
+[Agent Drive](/Agent-drive/Overview) is a shared filesystem. You write the data once, and every sandbox mounts the same copy.
+
+### When to use it
+
+- Many sandboxes read the same data at the same time.
+- The data changes during the day, and readers must see the new version without a restart.
+- You want one copy of the data instead of one per sandbox.
+
+Mount the drive with `readOnly` in the reader sandboxes, and read-write only in the sandbox that builds the data. A drive mounts on a running sandbox, so readers do not need to be recreated when the data changes. See [Mount a drive as read-only](/Agent-drive/Overview#mount-a-drive-as-read-only).
+
+### Limits
+
+- Agent Drive is in private preview, and only in the `us-was-1` region. The drive and the sandboxes must be in the same region.
+- Reads go over the network to the drive's storage. Each mount keeps a local read cache of 128 MB, so a dataset much larger than that is mostly read from the network.
+- Many small random reads are the slowest pattern for a network filesystem. Tools such as `rg`, `grep` or `cat` across thousands of small files, or a search index that seeks across a large file, hit this pattern.
+- Each mount runs a filesystem client inside the sandbox. It uses about 180 MB of the sandbox's memory, including its read cache. A mount is refused when the sandbox does not have that memory free.
+- A write becomes visible to other sandboxes only after the writer closes or syncs the file. See [Consistency between sandboxes](/Agent-drive/Overview#consistency-between-sandboxes).
+
+<Note>
+  PLACEHOLDER: measured Agent Drive read speed for small random reads and large sequential reads, from inside a sandbox, goes here. Do not publish this page until the numbers replace this note.
+</Note>
+
+### Cost
+
+You store one copy of the data, whatever the number of readers. A drive has no fixed size and grows with its content. See [Blaxel pricing](https://blaxel.ai/pricing) for drive storage rates.
+
+## One volume per sandbox from a template
+
+A [volume](/Volumes/Overview) is block storage that attaches to one sandbox. A [volume template](/Volumes/Volumes-templates) holds the data once, and each new volume starts as a copy of it.
+
+### When to use it
+
+- Reads must be as fast as a local disk.
+- Each sandbox needs to write next to the data, for example to build on top of a source tree.
+- You run a small number of sandboxes at once, so one copy each is affordable.
+
+### Limits
+
+- A sandbox takes one volume, and a volume attaches to one sandbox at a time. Hundreds of readers need hundreds of volumes. See [Volumes](/Sandboxes/Volumes#attach-a-volume-to-a-sandbox).
+- A volume attaches only when the sandbox is created. To give a sandbox a newer version of the data, create a new volume from the new template revision and a new sandbox.
+- Each volume must be larger than the template data. Plan 20 to 30% of extra space.
+- Volume templates do not handle symlinks or hard links. A source tree or a package cache that uses them can break. See [volume template limitations](/Volumes/Volumes-templates#limitations).
+
+### Cost
+
+You pay storage for every volume, so the bill grows with the number of sandboxes. A 60 GB dataset read by 200 sandboxes is 12 TB of volumes. See [Blaxel pricing](https://blaxel.ai/pricing).
+
+## Bake the data into the image
+
+A [custom sandbox image](/Sandboxes/Templates) can include the data. The image is the read-only base of the sandbox filesystem, so its files do not count against the writable layer described in [Memory and filesystem](/Sandboxes/Overview#memory-and-filesystem).
+
+### When to use it
+
+- The whole image, data included, stays under 3 GB.
+- The data changes rarely, for example once per release.
+- Every sandbox should start with the data, with no mount step.
+
+### Limits
+
+- Every change to the data means a new image. You rebuild it, push it, then create new sandboxes from it. A large image takes longer to build, upload and import.
+- A build reuses unchanged layers only when you set a build cache drive with `cacheDrive` in the [deployment reference](/deployment-reference). Without it, every build starts from scratch, even when only the top layer changed.
+- When the built image is over 3,000 MiB, the build log shows a warning. On [Mark 3.0](/Infrastructure/Gens), an image that large can fail to start with no output from the sandbox, and more memory does not fix it. Newer generations start these images.
+- Larger images boot more slowly. [Image slimming](/Sandboxes/Templates#image-slimming) removes caches and build tools, but not your data.
+- Anyone who can create sandboxes from the image can read the data. Keep sensitive data in a workspace that only the right people can access.
+
+### Cost
+
+The main cost is time: rebuilding and rolling out the image on every change, and a slower boot for larger images. Sandboxes share the image, so you do not pay for one copy of the data per sandbox.
+
+## Snapshots and forks
+
+A [fork](/Sandboxes/Fork) starts a new sandbox from the exact state of another sandbox, including its running processes and its memory.
+
+### When to use it
+
+- The sandboxes need warm state, such as a search server that has already loaded its index into memory.
+- You prepare one sandbox, then start many copies of it.
+
+### Limits
+
+- Snapshots and forks are in private preview and run on [Carbon](/Infrastructure/Gens) only.
+- A fork inherits the memory size of its source.
+- Files written at runtime live in the sandbox's memory. On Carbon, this writable layer can grow to 80% of the sandbox's memory by default. Data you copy in at runtime is part of the memory of every fork.
+- Files that come from the image are not in this writable layer. Data on a drive is not either.
+
+### Cost
+
+You pay for the memory of each fork, as for any sandbox. Keep the large data in the image or on a drive, and fork only the warm processes on top of it.
+
+## Combine the options
+
+The options work together. Common combinations are:
+
+- Tools and stable reference data in the image, data that changes often on a read-only drive.
+- A drive as the shared source, copied once into a per-sandbox volume when a sandbox needs local-disk reads. Large sequential copies suit a network filesystem better than many small random reads.
+- A prepared sandbox that mounts the drive and starts its index server, then forked for each worker.
+
+Test your own read pattern before you choose. Run the commands your workers run, such as an `rg` search across the tree, from a sandbox in the target region, against each option.
+
+<CardGroup cols={2}>
+  <Card title="Agent Drive" href="/Agent-drive/Overview">
+    Create a shared drive and mount it in sandboxes.
+  </Card>
+  <Card title="Volume templates" href="/Volumes/Volumes-templates">
+    Start volumes from a pre-populated template.
+  </Card>
+  <Card title="Sandbox images" href="/Sandboxes/Templates">
+    Build a custom image for your sandboxes.
+  </Card>
+  <Card title="Snapshots and forking" href="/Sandboxes/Fork">
+    Snapshot a sandbox and fork it into new sandboxes.
+  </Card>
+</CardGroup>
