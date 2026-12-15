@@ -509,7 +509,7 @@ await sandbox.fs.download("/tmp/foo.bin", "foo2.bin")
 
 ### Copy file
 
-Copy a file from a path to another path:
+Copy a file or directory from a path to another path. By default, `cp` works like `cp -r` and overwrites an existing destination:
 
 <CodeGroup>
 
@@ -522,6 +522,41 @@ await sandbox.fs.cp("/blaxel/app/config.json", "/blaxel/app/config.backup.json")
 ```
 
 </CodeGroup>
+
+### Copy without overwriting
+
+Pass `noOverwrite: true` (`no_overwrite=True` in Python) to fail instead of replacing an existing target. The sandbox copies in one request and creates every entry exclusively, so there is no gap between a check and the write. If the target already exists, `cp` throws `SandboxFileExistsError` in TypeScript and raises `FileExistsError` in Python, and leaves the target unchanged.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { SandboxFileExistsError } from "@blaxel/core";
+
+try {
+  await sandbox.fs.cp("/blaxel/app/config.json", "/blaxel/app/config.backup.json", { noOverwrite: true });
+} catch (error) {
+  if (!(error instanceof SandboxFileExistsError)) throw error;
+  console.log(`${error.destination} already exists`);
+}
+```
+
+```python Python
+try:
+    await sandbox.fs.cp("/blaxel/app/config.json", "/blaxel/app/config.backup.json", no_overwrite=True)
+except FileExistsError:
+    print("/blaxel/app/config.backup.json already exists")
+```
+
+</CodeGroup>
+
+The target is resolved like `cp -r`:
+- If the destination is an existing directory, or a symlink to one, the target is a child of it named after the source
+- Otherwise, the target is the destination path itself
+- An existing target conflicts, including an empty directory or a dangling symlink
+- Directories are never merged: copying a directory fails if its target exists, whatever is inside it
+- Symlinks in the source are copied as symlinks, and special files such as sockets or devices are refused
+
+`maxWait` (`max_wait` in Python) bounds the request, in milliseconds. It defaults to 180000, and `-1` waits indefinitely. Past it, `cp` throws (`TimeoutError` in Python) while the sandbox may still be copying.
 
 ### Delete file or directory
 

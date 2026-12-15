@@ -9,6 +9,14 @@ description: 'Chronological log of all Blaxel platform updates, new feature rele
 
 <Update label="2026-12-14">
 
+### Copy sandbox files without overwriting
+
+`sandbox.fs.cp` can [copy without overwriting](/Sandboxes/Filesystem#copy-without-overwriting) an existing target. Pass `noOverwrite: true` (`no_overwrite=True` in Python): the copy fails with `SandboxFileExistsError` (`FileExistsError` in Python) and leaves the target unchanged, even when another copy races for it. The default `cp` still overwrites. Available in `@blaxel/core` 0.3.41 and `blaxel` 0.4.23.
+
+</Update>
+
+<Update label="2026-12-14">
+
 ### Image cleanup with dry run and keep latest
 
 [Image cleanup](/Sandboxes/Templates#clean-up-unused-images) takes two options. `keepLatest` never deletes the most recently created tag of each image, so a template you only use for on-demand sandboxes survives a cleanup. `dryRun` lists the tags a cleanup would delete without deleting anything. Both are query parameters of `DELETE /v0/images` and default to `false`. In the Blaxel Console, the cleanup dialog previews the affected images and keeps the latest tag by default. Available in the Go SDK from version 0.30.0.
