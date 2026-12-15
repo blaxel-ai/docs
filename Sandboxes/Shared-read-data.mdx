@@ -10,7 +10,7 @@ Some workloads build a large dataset once, then run many sandboxes that only rea
 
 Answer these questions in order. Stop at the first match.
 
-- The data changes often, or many sandboxes read it at the same time: use [Agent Drive](#agent-drive), mounted read-only.
+- The data changes often, or many sandboxes read it at the same time, and reads are mostly large files: use [Agent Drive](#agent-drive), mounted read-only. If the hot path opens thousands of small files (`rg`, `grep`, an index), test it first and consider a volume or the image; see the note under Agent Drive.
 - The data and the rest of the image stay under 3 GB, and the data changes rarely: [bake it into the image](#bake-the-data-into-the-image).
 - Each sandbox needs its own writable copy, or needs local-disk reads, and you run few sandboxes at once: create one [volume per sandbox from a volume template](#one-volume-per-sandbox-from-a-template).
 - The sandboxes also need a warm process, such as an index server already loaded: [fork a prepared sandbox](#snapshots-and-forks), with the data in the image or on a drive.
@@ -50,7 +50,7 @@ Mount the drive with `readOnly` in the reader sandboxes, and read-write only in 
 - A write becomes visible to other sandboxes only after the writer closes or syncs the file. See [Consistency between sandboxes](/Agent-drive/Overview#consistency-between-sandboxes).
 
 <Note>
-  PLACEHOLDER: measured Agent Drive read speed for small random reads and large sequential reads, from inside a sandbox, goes here. Do not publish this page until the numbers replace this note.
+  Every file open on a drive is a network round trip, even for a file read before. Workloads that open thousands of small files (`rg`, `grep`, an index) run noticeably slower than on a volume, and large sequential reads are slower too. Several sandboxes reading the same drive at once barely slow each other down. Use a drive to share the data, and test your real read pattern before you put a hot small-file path on it.
 </Note>
 
 ### Cost
