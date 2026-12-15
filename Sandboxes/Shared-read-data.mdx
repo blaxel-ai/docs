@@ -8,12 +8,12 @@ Some workloads build a large dataset once, then run many sandboxes that only rea
 
 ## Decision guide
 
-Answer these questions in order. Stop at the first match.
+Answer the first three questions in order and stop at the first match. Then check the last one.
 
-- The data changes often, or many sandboxes read it at the same time, and reads are mostly large files: use [Agent Drive](#agent-drive), mounted read-only. If the hot path opens thousands of small files (`rg`, `grep`, an index), test it first and consider a volume or the image; see the note under Agent Drive.
+- Agent Drive is enabled for your workspace and the sandboxes run in `us-was-1`, the data changes often or many sandboxes read it at the same time, and reads are mostly large files: use [Agent Drive](#agent-drive), mounted read-only. If the hot path opens thousands of small files (`rg`, `grep`, an index), test it first and consider a volume or the image; see the note under Agent Drive.
 - The data and the rest of the image stay under 3 GB, and the data changes rarely: [bake it into the image](#bake-the-data-into-the-image).
 - Each sandbox needs its own writable copy, or needs local-disk reads, and you run few sandboxes at once: create one [volume per sandbox from a volume template](#one-volume-per-sandbox-from-a-template).
-- The sandboxes also need a warm process, such as an index server already loaded: [fork a prepared sandbox](#snapshots-and-forks), with the data in the image or on a drive.
+- Whatever the storage, if the sandboxes also need a warm process, such as an index server already loaded: [fork a prepared sandbox](#snapshots-and-forks), with the data in the image or on a drive.
 
 <Warning>
   Do not copy a large dataset into the sandbox filesystem at runtime. Files written at runtime live in the sandbox's memory, so a 60 GB dataset needs more than 60 GB of memory in every sandbox, and in every fork.
@@ -40,6 +40,8 @@ Answer these questions in order. Stop at the first match.
 - You want one copy of the data instead of one per sandbox.
 
 Mount the drive with `readOnly` in the reader sandboxes, and read-write only in the sandbox that builds the data. A drive mounts on a running sandbox, so readers do not need to be recreated when the data changes. See [Mount a drive as read-only](/Agent-drive/Overview#mount-a-drive-as-read-only).
+
+`readOnly` only applies to the mount: by default any workload in the workspace can still write to the drive through its API. To make sure only the builder writes, set [drive permissions](/Agent-drive/Permissions): `read-write` for the builder, `read` for the readers.
 
 ### Limits
 
