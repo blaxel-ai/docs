@@ -509,27 +509,14 @@ except FileExistsError:
 
 </CodeGroup>
 
-`SyncSandboxInstance` in Python takes the same `no_overwrite` keyword, without `await`. The sandbox API answers with the [`FILE_ALREADY_EXISTS`](/troubleshooting/error-codes#file-already-exists) error code (HTTP 409), which `SandboxFileExistsError` exposes as `error.code`.
-
 The target is resolved like `cp -r`:
-
 - If the destination is an existing directory, or a symlink to one, the target is a child of it named after the source
 - Otherwise, the target is the destination path itself
 - An existing target conflicts, including an empty directory or a dangling symlink
 - Directories are never merged: copying a directory fails if its target exists, whatever is inside it
 - Symlinks in the source are copied as symlinks, and special files such as sockets or devices are refused
 
-When two copies race for the same target, exactly one succeeds and the other gets the conflict error.
-
 `maxWait` (`max_wait` in Python) bounds the request, in milliseconds. It defaults to 180000, and `-1` waits indefinitely. Past it, `cp` throws (`TimeoutError` in Python) while the sandbox may still be copying.
-
-<Warning>
-A no-overwrite copy is not a transaction. If it fails part-way, the entries it already created remain, and retrying the same copy conflicts with them. Remove the partial target before you retry.
-</Warning>
-
-<Note>
-`noOverwrite` needs a sandbox image whose API has the copy endpoint. On an older image, `cp` throws (`RuntimeError` in Python) and never falls back to an overwriting copy.
-</Note>
 
 ### Delete file or directory
 
