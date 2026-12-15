@@ -13,6 +13,10 @@ description: 'Chronological log of all Blaxel platform updates, new feature rele
 
 `sandbox.fs.cp` can [copy without overwriting](/Sandboxes/Filesystem#copy-without-overwriting) an existing target. Pass `noOverwrite: true` (`no_overwrite=True` in Python): the copy fails with `SandboxFileExistsError` (`FileExistsError` in Python) and leaves the target unchanged, even when another copy races for it. The default `cp` still overwrites. Available in `@blaxel/core` 0.3.41 and `blaxel` 0.4.23.
 
+### Read a directory's files in one call
+
+The SDKs can now [read every file under a directory, with its content, in one request](/Sandboxes/Filesystem#read-many-files) with `fs.readTree` (`fs.read_tree` in Python). Filter by file name patterns, skip directories or hidden entries, and cap the number of files and bytes. A request over a limit fails with a 422 error instead of returning a partial tree. Available in `@blaxel/core` 0.3.34 and `blaxel` 0.4.21.
+
 </Update>
 
 <Update label="2026-11-17">
