@@ -1882,7 +1882,7 @@ The response lists each image the cleanup deletes tags from:
 - `images`: for each image, the tags deleted (`tags`), the number of tags it keeps (`keptTags`), and whether it is removed completely (`fullyRemoved`)
 - `hasMore`: `true` when the call stopped on its time limit before every unused tag was deleted
 
-To delete the tags, send the same request without `dryRun`, with the same `keepLatest` value. One call runs for a limited time. Repeat it while `hasMore` is `true`. A dry run has no time limit and returns the full list in one call. The Go SDK exposes these options from version 0.30.0. See the [API reference](/api-reference/images/cleanup-unused-container-images) for the full schema.
+See the [API reference](/api-reference/images/cleanup-unused-container-images) for the full schema.
 
 ## Share images across workspaces and accounts
 
