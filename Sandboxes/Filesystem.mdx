@@ -277,8 +277,74 @@ Nothing is excluded by default. Narrow the selection with these options:
 The sandbox checks both limits before it reads any file. If more files match, or they hold more bytes, the request fails with a 422 error and returns nothing. Raise the limit or narrow the selection, then retry.
 
 <Note>
-`readTree` needs a sandbox whose API supports recursive tree reads. On an older sandbox, it throws an error (a `RuntimeError` in Python) instead of returning a partial tree. [Upgrade the sandbox's API](/Sandboxes/Overview#upgrade-a-sandbox’s-api) or recreate the sandbox. Available in `@blaxel/core` 0.3.34 and `blaxel` 0.4.21.
+`readTree` needs a sandbox whose API supports recursive tree reads. On an older sandbox, it throws an error (a `RuntimeError` in Python) instead of returning a partial tree. [Upgrade the sandbox's API](/Sandboxes/Overview#upgrade-a-sandbox’s-api), recreate the sandbox, or [read the files found with `find`](#read-files-found-with-find). Available in `@blaxel/core` 0.3.34 and `blaxel` 0.4.21.
 </Note>
+
+#### Read files found with find
+
+On a sandbox whose API does not support tree reads, or when you want the list of paths before you read anything, discover relative file paths with `fs.find`, then read text files in batches of four. This returns flat path/content pairs with one discovery call plus one read call per file, not a single bulk-read request.
+
+`find` defaults to 20 results, so do not assume its default response includes every file. Request one more than your chosen file cap and reject the result if that extra match is returned. `excludeDirs` (`exclude_dirs` in Python) matches directory names, not path globs; apply file exclusions by filtering paths separately.
+
+<CodeGroup>
+
+```typescript TypeScript
+const root = "/blaxel/app/schemas";
+const maxFiles = 20;
+const result = await sandbox.fs.find(root, {
+  type: "file",
+  patterns: ["*.json"],
+  excludeDirs: ["node_modules", ".git"],
+  maxResults: maxFiles + 1,
+});
+const matches = result.matches ?? [];
+if (matches.length > maxFiles) {
+  throw new Error("File cap exceeded; narrow your search.");
+}
+
+const files: Array<{ path: string; content: string }> = [];
+for (let offset = 0; offset < matches.length; offset += 4) {
+  const batch = await Promise.all(
+    matches.slice(offset, offset + 4).map(async (file) => ({
+      path: file.path,
+      content: await sandbox.fs.read(`${root}/${file.path}`),
+    }))
+  );
+  files.push(...batch);
+}
+```
+
+```python Python
+import asyncio
+
+root = "/blaxel/app/schemas"
+max_files = 20
+result = await sandbox.fs.find(
+    root,
+    type="file",
+    patterns=["*.json"],
+    exclude_dirs=["node_modules", ".git"],
+    max_results=max_files + 1,
+)
+matches = result.matches or []
+if len(matches) > max_files:
+    raise ValueError("File cap exceeded; narrow your search.")
+
+async def read_file(file):
+    return {
+        "path": file.path,
+        "content": await sandbox.fs.read(f"{root}/{file.path}"),
+    }
+
+files = []
+for offset in range(0, len(matches), 4):
+    batch = await asyncio.gather(
+        *(read_file(file) for file in matches[offset:offset + 4])
+    )
+    files.extend(batch)
+```
+
+</CodeGroup>
 
 ### Export a whole directory as one archive
 
