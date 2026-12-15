@@ -25,7 +25,7 @@ A **fork** is a new sandbox started from a running sandbox or from a snapshot. B
 | `lifecycle` | The source's expiration policies, `ttl` and `expires` | Replace the expiration policies, `ttl` and `expires` with your own policies: the fork keeps none of the source's. See [Fork with an expiration policy](#fork-with-an-expiration-policy) |
 | `volumes` | A copy of every ephemeral volume | Keep only some ephemeral volumes, or none. See [Fork with fewer ephemeral volumes](#fork-with-fewer-ephemeral-volumes) |
 
-Everything else comes from the source: the image, the memory size, the ports, the region and the persistent volumes.
+Everything else comes from the source: the image, the memory size, the ports, the region and the persistent volumes. A fork of a sandbox that runs the [network proxy](/Sandboxes/Proxy) also gets its proxy rules, which you change after the fork. See [Network proxy rules in a fork](#network-proxy-rules-in-a-fork).
 
 A fork gets its own copy of each ephemeral volume it keeps. Writes in the fork do not reach the source, and writes in the source do not reach the fork.
 
@@ -197,7 +197,7 @@ You can also restore from the Blaxel console: open your sandbox, go to the **Sna
 
 ## Fork a sandbox
 
-Forking creates a new sandbox from an existing one, with its entire state: files, memory, running processes and ephemeral volumes. The fork inherits the source sandbox's image, memory configuration, environment variables, and port settings.
+Forking creates a new sandbox from an existing one, with its entire state: files, memory, running processes and ephemeral volumes. The fork inherits the source sandbox's image, memory configuration, environment variables, port settings and, when the source runs the network proxy, its proxy rules.
 
 You don't need to create a snapshot first. A fork into a sandbox copies the source's current state straight into the new sandbox, and no snapshot is kept. A fork into an [application](/Applications/Overview) takes a snapshot of the source first and keeps it, because the application's revision refers to it. That snapshot then appears in the source sandbox's list.
 
@@ -308,7 +308,7 @@ curl -X POST https://api.blaxel.ai/v0/snapshots/$SNAPSHOT_ID/fork \
 
 Set `targetType` to `application` to start an [application](/Applications/Overview) from the snapshot instead of a sandbox.
 
-When the source sandbox still exists, the fork also inherits what the snapshot does not carry, such as environment variables, lifecycle policies, and network configuration. When the source sandbox is gone, the fork runs with the configuration stored on the snapshot.
+When the source sandbox still exists, the fork also inherits what the snapshot does not carry, such as environment variables and lifecycle policies. When the source sandbox is gone, the fork runs with the configuration stored on the snapshot. Network proxy rules come from the sandbox that took the snapshot: see [Network proxy rules in a fork](#network-proxy-rules-in-a-fork).
 
 ### Fork with new environment variables
 
@@ -447,6 +447,56 @@ Each entry must name a volume of the source. You can leave out `mountPath` and `
 An ephemeral volume the fork does not keep is empty in the fork. Its mount path is a plain directory of the fork's root filesystem, so the fork can still write there.
 
 `volumes` works the same way when forking from a snapshot, because a snapshot holds every ephemeral volume of its sandbox. A fork into an application takes no `volumes`.
+
+### Network proxy rules in a fork
+
+A fork boots a copy of its source's memory, so it keeps the source's proxy setup inside the sandbox: the `HTTP_PROXY` and `HTTPS_PROXY` variables and the proxy's certificate authority. What the proxy applies to the fork's traffic depends on how the fork was made.
+
+**A fork of a sandbox that runs the proxy** inherits the source's proxy rules: the [domain filters](/Sandboxes/Proxy-domains), the [routing rules with their secrets](/Sandboxes/Proxy-secrets-injection), and the bypass list. They apply from the fork's first request, and `GET /sandboxes/{fork}` returns them in `spec.network`, with secret values hidden as on any sandbox.
+
+The rules are the fork's own copy. To give a fork its own credentials or domain filters, [update its network configuration](/Sandboxes/Proxy#update-proxy-configuration) once the fork exists. The update replaces the fork's rules only: the source and the other forks keep theirs.
+
+```bash HTTP API
+# Fork the sandbox, then give the fork its own API key.
+# --fail and && stop before the update if the fork is refused,
+# for example because a sandbox named my-sandbox-copy already exists.
+curl --fail -X POST https://api.blaxel.ai/v0/sandboxes/my-sandbox/fork \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: my-workspace" \
+  -H "Content-Type: application/json" \
+  -d '{ "targetType": "sandbox", "targetName": "my-sandbox-copy" }' &&
+curl --fail -X PUT https://api.blaxel.ai/v0/sandboxes/my-sandbox-copy \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: my-workspace" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "metadata": { "name": "my-sandbox-copy" },
+    "spec": {
+      "network": {
+        "allowedDomains": ["api.example.com"],
+        "proxy": {
+          "routing": [
+            {
+              "destinations": ["api.example.com"],
+              "headers": { "Authorization": "Bearer {{SECRET:api-key}}" },
+              "secrets": { "api-key": "REPLACE_WITH_THIS_FORKS_KEY" }
+            }
+          ]
+        }
+      }
+    }
+  }'
+```
+
+As with any proxy update, the update replaces the whole `network` configuration: include every rule, domain filter and secret the fork should keep. The example keeps the source's domain allowlist; an update that leaves out a domain filter removes it from the fork, which can then reach domains the source could not.
+
+**A fork of a sandbox created without the proxy** has no proxy, like its source. An update that adds proxy rules to it is refused with [`NETWORK_PROXY_NOT_ENABLED`](/troubleshooting/error-codes#network-proxy-not-enabled). Create a new sandbox with the proxy settings instead.
+
+**A fork from a snapshot** inherits the proxy rules of the sandbox that took the snapshot, as that sandbox has them when you fork: an update made to its rules after the snapshot is included. If that sandbox has since been deleted, the fork inherits no proxy rules, and an update that adds some is refused with `NETWORK_PROXY_NOT_ENABLED`. The same applies if a sandbox was later created under that name, since it is a different sandbox.
+
+<Note>
+  You cannot set proxy rules in the fork request itself. Fork first, then update the fork.
+</Note>
 
 ### Fork request parameters
 

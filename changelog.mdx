@@ -9,6 +9,10 @@ description: 'Chronological log of all Blaxel platform updates, new feature rele
 
 <Update label="2026-12-14">
 
+### Read a directory's files in one call
+
+The SDKs can now [read every file under a directory, with its content, in one request](/Sandboxes/Filesystem#read-many-files) with `fs.readTree` (`fs.read_tree` in Python). Filter by file name patterns, skip directories or hidden entries, and cap the number of files and bytes. A request over a limit fails with a 422 error instead of returning a partial tree. Available in `@blaxel/core` 0.3.34 and `blaxel` 0.4.21.
+
 ### Mount drives when you create a sandbox
 
 `SandboxInstance.create` and `createIfNotExists` accept a `mountDrives` option (`mount_drives` in Python) to [mount drives when you create a sandbox](/Agent-drive/Overview#mount-drives-when-you-create-a-sandbox). Each entry mounts an existing drive by `driveName` or creates a new one with `create`. The SDK sets up the drives while the sandbox is being created and throws a `SandboxDriveSetupError` if a drive can't be mounted. Available in `@blaxel/core` 0.3.32 and `blaxel` 0.4.23.
