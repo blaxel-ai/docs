@@ -242,7 +242,47 @@ content = await sandbox.fs.read("/blaxel/app/config.json")
 
 ### Read many files
 
-Discover relative file paths with `fs.find`, then read text files in batches of four. This returns flat path/content pairs with one discovery call plus one read call per file, not a single bulk-read request.
+Read every file under a directory, with its content, in one request with `fs.readTree` (`fs.read_tree` in Python). Use it when you don't know the file names in advance, such as a folder of JSON schemas.
+
+<CodeGroup>
+
+```typescript TypeScript
+const tree = await sandbox.fs.readTree("/blaxel/app/schemas", {
+  patterns: ["*.json"],
+  excludeDirs: ["node_modules"],
+  maxFiles: 20,
+});
+const contents = new Map(tree.files.map((file) => [file.path, file.content]));
+```
+
+```python Python
+tree = await sandbox.fs.read_tree(
+    "/blaxel/app/schemas", patterns=["*.json"], exclude_dirs=["node_modules"], max_files=20
+)
+contents = {file.path: file.content for file in tree.files}
+```
+
+</CodeGroup>
+
+The method returns a directory object. `files` lists every matching file below the path, at any depth, with its full path, for example `/blaxel/app/schemas/nested/about.json`. `subdirectories` lists every directory below the path that is not excluded. Each regular file, or symlink to one, carries its `content` as UTF-8 text. Other entries have no `content`. Use [`readBinary`](#read-binary-file) for binary files.
+
+Nothing is excluded by default. Narrow the selection with these options:
+
+- `patterns`: glob patterns matched against file names, such as `*.json`
+- `excludeDirs` (`exclude_dirs`): directory names to skip, with everything below them
+- `excludeHidden` (`exclude_hidden`): skip files and directories whose name starts with a dot
+- `maxFiles` (`max_files`): the most files that can match, 10,000 by default and 100,000 at most
+- `maxBytes` (`max_bytes`): the most bytes the matching files can hold, 32 MiB by default and 256 MiB at most
+
+The sandbox checks both limits before it reads any file. If more files match, or they hold more bytes, the request fails with a 422 error and returns nothing. Raise the limit or narrow the selection, then retry.
+
+<Note>
+`readTree` needs a sandbox whose API supports recursive tree reads. On an older sandbox, it throws an error (a `RuntimeError` in Python) instead of returning a partial tree. [Upgrade the sandbox's API](/Sandboxes/Overview#upgrade-a-sandbox’s-api), recreate the sandbox, or [read the files found with `find`](#read-files-found-with-find). Available in `@blaxel/core` 0.3.34 and `blaxel` 0.4.21.
+</Note>
+
+#### Read files found with find
+
+On a sandbox whose API does not support tree reads, or when you want the list of paths before you read anything, discover relative file paths with `fs.find`, then read text files in batches of four. This returns flat path/content pairs with one discovery call plus one read call per file, not a single bulk-read request.
 
 `find` defaults to 20 results, so do not assume its default response includes every file. Request one more than your chosen file cap and reject the result if that extra match is returned. `excludeDirs` (`exclude_dirs` in Python) matches directory names, not path globs; apply file exclusions by filtering paths separately.
 
