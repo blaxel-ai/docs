@@ -274,7 +274,8 @@ print(finished.status, finished.exit_code)
 ```
 
 ```bash HTTP API
-# Wait up to 119 seconds. Call again while "status" is "running".
+# The identifier can be the process name or PID. Call again while "status" is "running".
+# `$SANDBOX_URL` is the sandbox URL, in the format `https://sbx-{resource_name}-{workspace_id}.{region_id}.bl.run`.
 curl "$SANDBOX_URL/process/long-task/wait?timeout=119" \
   -H "Authorization: Bearer $BL_API_KEY"
 ```
@@ -285,7 +286,7 @@ curl "$SANDBOX_URL/process/long-task/wait?timeout=119" \
 
 `process.wait()` does not poll. Each call to the sandbox holds the request open until the process ends, for up to 119 seconds, and the SDK chains these calls until the process ends or `maxWait` elapses. The `interval` parameter only applies to older sandboxes that don't support this endpoint, where the SDK falls back to polling.
 
-Over the HTTP API, `GET /process/{identifier}/wait` takes the process name or PID and returns the same process object as `GET /process/{identifier}`. `$SANDBOX_URL` is the sandbox URL, in the format `https://sbx-{resource_name}-{workspace_id}.{region_id}.bl.run`. The `timeout` query parameter is in seconds, defaults to 119 and is capped at 119. If the process is still running when it elapses, the response has `"status": "running"`; call the endpoint again to keep waiting. The endpoint returns `404` if no process matches the identifier. To avoid holding a connection open at all, [get notified when the process exits](#get-notified-when-a-process-exits) instead.
+To avoid holding a connection open at all, [get notified when the process exits](#get-notified-when-a-process-exits) instead.
 
 ## Get notified when a process exits
 
