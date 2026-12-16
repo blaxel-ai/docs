@@ -245,36 +245,160 @@ When waiting for completion, the process execution object contains the command's
   `timeout` is the longest a process can run, in seconds, with or without `keepAlive`. When it expires, the process is killed and `restartOnFailure` doesn't restart it; a `waitForCompletion` call fails with a 422 error (`process timed out after N seconds`). Without `timeout`, a process runs until it exits, except `keepAlive` processes, which default to 600 seconds (see [Sandbox keep-alive](#sandbox-keep-alive)).
 </Note>
 
-You can also wait for a process after it has started:
+### Wait for a running process
+
+Wait for a process that is already running with `process.wait()`. It returns the process once it reaches a final status (`completed`, `failed`, `killed` or `stopped`):
 
 <CodeGroup>
 
 ```typescript TypeScript
 await sandbox.process.exec({
   name: "long-task",
-  command: "sleep 10"
+  command: "sleep 300"
 });
 
-// Wait for completion (max 10 minutes, check every 5 seconds)
-await sandbox.process.wait("long-task", {
-  maxWait: 600000,
-  interval: 5000
-});
+// Wait up to 10 minutes. Use -1 to wait with no limit.
+const finished = await sandbox.process.wait("long-task", { maxWait: 600000 });
+console.log(finished.status, finished.exitCode);
 ```
 
 ```python Python
 await sandbox.process.exec({
   "name": "long-task",
-  "command": "sleep 10"
+  "command": "sleep 300"
 })
 
-# Wait for completion (max 10 minutes, check every 5 seconds)
-await sandbox.process.wait("long-task", max_wait=600000, interval=5000)
+# Wait up to 10 minutes. Use -1 to wait with no limit.
+finished = await sandbox.process.wait("long-task", max_wait=600000)
+print(finished.status, finished.exit_code)
+```
+
+```bash HTTP API
+# The identifier can be the process name or PID. Call again while "status" is "running".
+# `$SANDBOX_URL` is the sandbox URL, in the format `https://sbx-{resource_name}-{workspace_id}.{region_id}.bl.run`.
+curl "$SANDBOX_URL/process/long-task/wait?timeout=119" \
+  -H "Authorization: Bearer $BL_API_KEY"
 ```
 
 </CodeGroup>
 
-Set a long completion duration if your process is expected to take longer.
+`maxWait` / `max_wait` is in milliseconds and defaults to 60 seconds. When it elapses, `process.wait()` throws a timeout error, but the process keeps running.
+
+`process.wait()` does not poll. Each call to the sandbox holds the request open until the process ends, for up to 119 seconds, and the SDK chains these calls until the process ends or `maxWait` elapses. The `interval` parameter only applies to older sandboxes that don't support this endpoint, where the SDK falls back to polling.
+
+To avoid holding a connection open at all, [get notified when the process exits](#get-notified-when-a-process-exits) instead.
+
+## Get notified when a process exits
+
+Pass `callbackUrl` and `callbackSecret` when you start a process. When the process ends, the sandbox sends a signed `POST` request to `callbackUrl`, so you don't need to keep a connection open to know when it is done.
+
+<Note>
+  The exit webhook is available through the Sandbox API only. The Blaxel SDKs don't expose `callbackUrl` and `callbackSecret` on `process.exec()` yet.
+</Note>
+
+```shell
+curl -X POST "$SANDBOX_URL/process" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "train",
+    "command": "python train.py",
+    "keepAlive": true,
+    "timeout": 0,
+    "callbackUrl": "https://example.com/hooks/process",
+    "callbackSecret": "'"$CALLBACK_SECRET"'"
+  }'
+```
+
+- `keepAlive: true` keeps the sandbox awake while the process runs. `timeout: 0` turns off the [default 10-minute auto-kill](#sandbox-keep-alive) for `keepAlive` processes, so a long job is not cut short.
+- `callbackUrl` must be an absolute `http` or `https` URL. Use `https`: the event includes the process command, and a plain `http` request exposes it on the network.
+- `callbackSecret` is required with `callbackUrl` and must be at least 32 characters. The API never returns it.
+- The webhook is sent once, when the process ends for good. A process started with `restartOnFailure` sends it after its last restart, not on each restart.
+
+The request body is a `process.exited` event:
+
+```json
+{
+  "type": "process.exited",
+  "sandbox": "my-sandbox",
+  "pid": "1234",
+  "name": "train",
+  "command": "python train.py",
+  "exitCode": 0,
+  "status": "completed",
+  "startedAt": "2026-12-14T10:00:00Z",
+  "completedAt": "2026-12-14T10:42:13Z",
+  "timestamp": 1797244933
+}
+```
+
+The request carries these headers:
+
+```http
+Content-Type: application/json
+X-Blaxel-Signature: sha256=<hex>
+X-Blaxel-Timestamp: <unix timestamp>
+```
+
+`X-Blaxel-Signature` is the HMAC-SHA256 of the raw request body, keyed with `callbackSecret` and hex-encoded. Check it before you trust the payload. The signature uses the same format as [asynchronous agent callbacks](/Agents/Asynchronous-triggers#verify-a-callback-using-its-signature), so the SDK verification helper works.
+
+The `X-Blaxel-Timestamp` header is not signed, but the `timestamp` field in the body is. To reject replayed events, check that the body `timestamp` is recent, and ignore events for a `pid` and `completedAt` you have already handled:
+
+<CodeGroup>
+
+```typescript TypeScript
+import express from "express";
+import { verifyWebhookFromRequest } from "@blaxel/core";
+
+const app = express();
+const CALLBACK_SECRET = process.env.CALLBACK_SECRET!;
+
+app.use(express.text({ type: "application/json" }));
+
+app.post("/hooks/process", (req, res) => {
+  if (!verifyWebhookFromRequest(req, CALLBACK_SECRET)) {
+    return res.status(401).json({ error: "Invalid signature" });
+  }
+
+  const event = JSON.parse(req.body);
+  console.log(event.name, event.status, event.exitCode);
+  res.json({ received: true });
+});
+```
+
+```python Python
+from flask import Flask, request, jsonify
+from blaxel.core import verify_webhook_from_request
+import os
+
+app = Flask(__name__)
+CALLBACK_SECRET = os.environ["CALLBACK_SECRET"]
+
+class ReqWrapper:
+    def __init__(self, req):
+        self.body = req.get_data()
+        self.headers = {k.lower(): v for k, v in req.headers.items()}
+
+@app.post("/hooks/process")
+def process_exited():
+    if not verify_webhook_from_request(ReqWrapper(request), CALLBACK_SECRET):
+        return jsonify({"error": "Invalid signature"}), 401
+
+    event = request.json
+    print(event["name"], event["status"], event["exitCode"])
+    return jsonify({"received": True})
+```
+
+</CodeGroup>
+
+Return a `2xx` status to acknowledge the webhook. The sandbox stays awake until delivery succeeds or gives up, and handles failures as follows:
+
+- Each attempt times out after 3 seconds.
+- Network errors, `429` and `5xx` responses are retried, for up to 3 attempts in total.
+- Any other status is treated as final and not retried.
+- Redirects are not followed.
+
+Delivery is best effort. If your receiver can miss a webhook, confirm the final state with [`process.wait()`](#wait-for-a-running-process) or `GET /process/{identifier}`.
 
 ### Wait for ports
 
