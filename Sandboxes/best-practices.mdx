@@ -121,40 +121,35 @@ Use `externalId` to create a fast, indexed lookup without maintaining a separate
 Common patterns:
 
 - **One sandbox per user session**: Tag each sandbox with your session ID. When the user returns, call `getByExternalId` to reconnect to the same environment instantly.
-- **Idempotent provisioning**: Before creating a new sandbox, check if one already exists for your workflow ID. This avoids duplicate sandbox creation in retry scenarios.
+- **Idempotent provisioning**: Call `createIfNotExists` with your workflow ID as `externalId` and no `name`. Retries and concurrent calls get the same sandbox instead of duplicates.
 - **Multi-tenant isolation**: Tag sandboxes with tenant or user IDs for quick per-tenant enumeration via `list({ externalId })`.
 
 <CodeGroup>
 
 ```typescript TypeScript
-// Reconnect to the user's sandbox, or create one if none exists
-let sandbox = await SandboxInstance.getByExternalId(sessionId);
-if (!sandbox) {
-  sandbox = await SandboxInstance.createIfNotExists({
-    name: uniqueName(),
-    image: "blaxel/base-image:latest",
-    externalId: sessionId,
-    region: "us-pdx-1"
-  });
-}
+// Reconnect to the user's sandbox, or create one if none exists.
+// One call, safe under retries and concurrent requests: no name, an external ID.
+const sandbox = await SandboxInstance.createIfNotExists({
+  externalId: sessionId,
+  image: "blaxel/base-image:latest",
+  region: "us-pdx-1"
+});
 ```
 
 ```python Python
-# Reconnect to the user's sandbox, or create one if none exists
-sandbox = await SandboxInstance.get_by_external_id(session_id)
-if not sandbox:
-    sandbox = await SandboxInstance.create_if_not_exists({
-        "name": unique_name(),
-        "image": "blaxel/base-image:latest",
-        "external_id": session_id,
-        "region": "us-pdx-1"
-    })
+# Reconnect to the user's sandbox, or create one if none exists.
+# One call, safe under retries and concurrent requests: no name, an external ID.
+sandbox = await SandboxInstance.create_if_not_exists({
+    "external_id": session_id,
+    "image": "blaxel/base-image:latest",
+    "region": "us-pdx-1"
+})
 ```
 
 </CodeGroup>
 
 <Note>
-  `externalId` is not unique. If multiple live sandboxes share the same value, `getByExternalId` returns the most recently created one. Use `list` with the `externalId` filter to retrieve all matches.
+  `externalId` is not unique: a sandbox created with a `name` can share an external ID with others. If multiple live sandboxes share the same value, `getByExternalId` and `createIfNotExists` without a name return the most recently created one. Use `list` with the `externalId` filter to retrieve all matches.
 </Note>
 
 Combine external IDs with [TTL policies](/Sandboxes/Expiration) and [labels](/Sandboxes/Overview#labels) for a complete sandbox management strategy: external IDs for fast lookup, labels for categorization, and TTLs for automatic cleanup.

@@ -46,6 +46,8 @@ sandbox = await SandboxInstance.create_if_not_exists({
 ```
 </CodeGroup>
 
+When your key is your own identifier (a user, session or job ID) rather than a sandbox name, pass it as `externalId` / `external_id` and leave out `name`. Concurrent calls with the same external ID then create a single sandbox. See [Create one sandbox per external ID](/Sandboxes/Overview#create-one-sandbox-per-external-id).
+
 ## Add request guards
 
 As an optional client-side safeguard:

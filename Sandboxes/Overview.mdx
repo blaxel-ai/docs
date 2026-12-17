@@ -132,7 +132,7 @@ When developing locally, you can also **log in to your workspace with Blaxel CLI
 
 </Accordion>
 
-The recommended pattern for sandbox creation is `createIfNotExists()` / `create_if_not_exists()`. Blaxel first checks for an existing sandbox with the provided `name` and either retrieves it or creates a new one using your specified configuration.
+The recommended pattern for sandbox creation is `createIfNotExists()` / `create_if_not_exists()`. Blaxel first checks for an existing sandbox with the provided `name` and either retrieves it or creates a new one using your specified configuration. To reuse sandboxes by your own identifier instead of a name, see [Create one sandbox per external ID](#create-one-sandbox-per-external-id).
 
 <CodeGroup>
 
@@ -397,6 +397,44 @@ sandboxes = await SandboxInstance.list(external_id="session-abc-123")
 ```
 
 </CodeGroup>
+
+#### Create one sandbox per external ID
+
+Call `createIfNotExists()` / `create_if_not_exists()` with an `externalId` and no `name` to get one sandbox per external ID. Blaxel returns the most recent live sandbox with that external ID, or creates one and names it. Concurrent calls with the same external ID create a single sandbox, so you can call it on every request without your own lock or mapping table.
+
+<CodeGroup>
+
+```typescript TypeScript
+// Safe to call on every request: the first call creates, later and concurrent calls reuse.
+const sandbox = await SandboxInstance.createIfNotExists({
+  externalId: "user-42",
+  image: "blaxel/base-image:latest",
+  region: "us-pdx-1"
+});
+```
+
+```python Python
+sandbox = await SandboxInstance.create_if_not_exists({
+    "external_id": "user-42",
+    "image": "blaxel/base-image:latest",
+    "region": "us-pdx-1"
+})
+```
+
+```shell cURL
+curl -X POST "https://api.blaxel.ai/v0/sandboxes?createIfNotExist=true" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: $BL_WORKSPACE" \
+  -H "Content-Type: application/json" \
+  -d '{"metadata": {"externalId": "user-42"}, "spec": {"runtime": {"image": "blaxel/base-image:latest"}, "region": "us-pdx-1"}}'
+```
+
+</CodeGroup>
+
+- A `name` (or `displayName`) takes precedence: with one, the match is on the name only, as before.
+- The sandbox that is returned keeps its own configuration: the image, memory, region and envs of the request are not applied to it.
+- A sandbox with another external ID is never returned or replaced. If sandboxes with other external IDs hold every name Blaxel derives for this one, the call fails with `409 RESOURCE_ALREADY_EXISTS`; send a `name` instead.
+- In Python, `external_id` on creation, `get_by_external_id()` and the `list(external_id=...)` filter ship in the same release as this pattern.
 
 ### Kernel networking
 
