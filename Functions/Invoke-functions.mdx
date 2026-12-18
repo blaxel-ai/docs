@@ -88,7 +88,7 @@ The following code example demonstrates how to use the Blaxel SDK to retrieve an
 ```typescript In TypeScript
 
 // Import tool adapter (in whichever framework format):
-import { blTools } from "@blaxel/langchain";
+import { blTools } from "@blaxel/langgraph";
 // or
 import { blTools } from "@blaxel/llamaindex";
 // or
@@ -100,7 +100,7 @@ import { blTools } from "@blaxel/vercel";
 
 // …
 
-const tools = blTools(['blaxel-search'])
+const tools = await blTools(['blaxel-search'])
 ```
 
 ```python In Python
