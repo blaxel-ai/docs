@@ -316,6 +316,8 @@ The update replaces the entire `network` configuration. Include all routing rule
   You cannot enable the proxy on a sandbox that was created without it, or fully disable the proxy on a sandbox that was created with it. Removing all routing rules and domain filters does not disable the proxy — traffic continues to flow through it transparently without any injection or blocking.
 </Warning>
 
+A fork of a sandbox that runs the proxy starts with a copy of its source's rules, and this update changes them on the fork alone. See [Network proxy rules in a fork](/Sandboxes/Fork#network-proxy-rules-in-a-fork).
+
 ## Full example: agent sandbox with proxy + firewall
 
 <CodeGroup>

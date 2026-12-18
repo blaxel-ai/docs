@@ -21,7 +21,8 @@ The format of Blaxel's configuration file is described below.
 # requires registry credentials in .docker/config.json or via bl push flags
 # image = "docker.io/myuser/my-sandbox:latest"
 
-# public access to resource (only valid for resource type="agent")
+# public access to resource (valid for resource type="agent" and resource type="function")
+# when true, Blaxel does not authenticate requests: your code must, and it receives the caller's Authorization header
 # possible values: [true, false]
 # defaults to false
 # public = false
@@ -138,6 +139,7 @@ The format of Blaxel's configuration file is described below.
 # path = "/webhook"
 
 # endpoint authentication (only for resource type="function" and trigger type="http")
+# applies only to the run.blaxel.ai/{workspace} endpoint, not to the *.bl.run URL: use the top-level public setting for that
 # possible values: ["public", "private"]
 # authenticationType = "public"
 

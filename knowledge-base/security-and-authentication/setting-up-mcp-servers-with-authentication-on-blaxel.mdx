@@ -39,7 +39,9 @@ Make an MCP server public through `blaxel.toml` to bypass Blaxel authentication:
 public = true
 ```
 
-When you make the server public, you must implement your own authentication.
+Set `public` at the top of the file, not in a trigger. The trigger setting `authenticationType` does not make the server's `*.bl.run` URL public.
+
+When you make the server public, you must implement your own authentication. Requests reach your server with the caller's `Authorization` header unchanged, so your server can verify its own tokens, for example the OAuth 2.1 bearer token that a Claude custom connector sends. Blaxel still removes `X-Blaxel-*` headers and any Blaxel API key or Blaxel token before the request reaches your code.
 
 ## Current implementation
 
