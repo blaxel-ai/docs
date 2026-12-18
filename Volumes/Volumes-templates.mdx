@@ -101,23 +101,22 @@ Template revisions are incremental and auto-generated. The system maintains a li
 
 A template can also be described by a **source** instead of an uploaded folder. The platform builds the template from it, on each host the first time a sandbox there uses it, and keeps it for the next sandboxes. A source has:
 
-- `files`: archives (`tar` or `tar.zst`) the host downloads over https and unpacks at the root of the template.
-- `image` and `command`: a build VM of that image runs the command once the archives are unpacked, with the template mounted. It finishes the content (permissions, generated files) and exits 0.
+- `image` and `command`: a build VM of that image runs the command with the template mounted at the sandbox's mount path. It writes or finishes the content and exits 0.
 - `size`: the size of the template's filesystem, in MB.
+- `files` (optional): archives (`tar` or `tar.zst`) the host downloads over https and unpacks at the root of the template before the command runs.
+
+This template's command writes its content itself, so it needs no archive:
 
 <CodeGroup>
 ```typescript TypeScript
 import { VolumeTemplateInstance } from "@blaxel/core";
 
 const template = await VolumeTemplateInstance.createIfNotExists({
-  name: "node-modules",
+  name: "starter-files",
   source: {
     image: "blaxel/base-image:latest",
-    command: ["sh", "-c", "chown -R 1000:1000 /data"],
-    size: 10240,
-    files: [
-      { name: "deps.tar.zst", url: "https://example.com/deps.tar.zst", size: 734003200, extract: "tar.zst" },
-    ],
+    command: ["sh", "-c", "mkdir -p /data/app && echo 'built by the template' > /data/app/README.txt"],
+    size: 1024,
   },
 });
 ```
@@ -126,20 +125,19 @@ const template = await VolumeTemplateInstance.createIfNotExists({
 from blaxel.core import VolumeTemplateInstance
 
 template = await VolumeTemplateInstance.create_if_not_exists({
-    "name": "node-modules",
+    "name": "starter-files",
     "source": {
         "image": "blaxel/base-image:latest",
-        "command": ["sh", "-c", "chown -R 1000:1000 /data"],
-        "size": 10240,
-        "files": [
-            {"name": "deps.tar.zst", "url": "https://example.com/deps.tar.zst", "size": 734003200, "extract": "tar.zst"},
-        ],
+        "command": ["sh", "-c", "mkdir -p /data/app && echo 'built by the template' > /data/app/README.txt"],
+        "size": 1024,
     },
 })
 ```
 </CodeGroup>
 
-Each distinct source is a version of the template. To publish a new one, replace the source with `VolumeTemplateInstance.update("node-modules", newSource)` (`update("node-modules", new_source)` in Python). Sandboxes already created keep the version they started with.
+To start from your own data, add archives to `files`. Each entry needs the https `url` of an archive you host, its exact `size` in bytes (for example from `stat -c %s deps.tar.zst`), a `name` unique in the source, and its format in `extract` (`tar` or `tar.zst`). The host unpacks them before the command runs.
+
+Each distinct source is a version of the template. To publish a new one, replace the source with `VolumeTemplateInstance.update("starter-files", newSource)` (`update("starter-files", new_source)` in Python). Sandboxes already created keep the version they started with.
 
 Start an ephemeral volume of a sandbox from the template. `sizeMb` is how much the sandbox can write on top of the template's data:
 
@@ -147,7 +145,7 @@ Start an ephemeral volume of a sandbox from the template. `sizeMb` is how much t
 ```typescript TypeScript
 const sandbox = await SandboxInstance.create({
   region: "us-pdx-1",
-  volumes: [{ name: "deps", mountPath: "/data", type: "ephemeral", sizeMb: 4096, template: "node-modules" }],
+  volumes: [{ name: "starter", mountPath: "/data", type: "ephemeral", sizeMb: 4096, template: "starter-files" }],
 });
 ```
 
@@ -155,13 +153,13 @@ const sandbox = await SandboxInstance.create({
 sandbox = await SandboxInstance.create({
     "region": "us-pdx-1",
     "volumes": [
-        {"name": "deps", "mount_path": "/data", "type": "ephemeral", "size_mb": 4096, "template": "node-modules"}
+        {"name": "starter", "mount_path": "/data", "type": "ephemeral", "size_mb": 4096, "template": "starter-files"}
     ],
 })
 ```
 </CodeGroup>
 
-Use `"node-modules:<version>"` to pin a version. On a host that does not have the template yet, the sandbox waits for the build: its creation answers `202` and the sandbox stays `DEPLOYING` until the build ends.
+Use `"starter-files:<version>"` to pin a version. On a host that does not have the template yet, the sandbox waits for the build: its creation answers `202` and the sandbox stays `DEPLOYING` until the build ends.
 
 ### Storage quota
 
