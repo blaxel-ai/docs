@@ -121,14 +121,14 @@ Use `externalId` to create a fast, indexed lookup without maintaining a separate
 Common patterns:
 
 - **One sandbox per user session**: Tag each sandbox with your session ID. When the user returns, call `getByExternalId` to reconnect to the same environment instantly.
-- **Idempotent provisioning**: Call `createIfNotExists` with your workflow ID as `externalId` and no `name`. Retries and concurrent calls get the same sandbox instead of duplicates.
+- **Idempotent provisioning**: Call `createIfNotExists` with a name derived from your workflow ID, or with the workflow ID as `externalId` and no `name` if you would rather not choose a name. Either way, retries and concurrent calls get the same sandbox instead of duplicates.
 - **Multi-tenant isolation**: Tag sandboxes with tenant or user IDs for quick per-tenant enumeration via `list({ externalId })`.
 
 <CodeGroup>
 
 ```typescript TypeScript
 // Reconnect to the user's sandbox, or create one if none exists.
-// One call, safe under retries and concurrent requests: no name, an external ID.
+// Keyed on the external ID instead of a name, and just as safe under retries and concurrent requests.
 const sandbox = await SandboxInstance.createIfNotExists({
   externalId: sessionId,
   image: "blaxel/base-image:latest",
@@ -138,7 +138,7 @@ const sandbox = await SandboxInstance.createIfNotExists({
 
 ```python Python
 # Reconnect to the user's sandbox, or create one if none exists.
-# One call, safe under retries and concurrent requests: no name, an external ID.
+# Keyed on the external ID instead of a name, and just as safe under retries and concurrent requests.
 sandbox = await SandboxInstance.create_if_not_exists({
     "external_id": session_id,
     "image": "blaxel/base-image:latest",

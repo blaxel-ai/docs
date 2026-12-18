@@ -132,7 +132,7 @@ When developing locally, you can also **log in to your workspace with Blaxel CLI
 
 </Accordion>
 
-The recommended pattern for sandbox creation is `createIfNotExists()` / `create_if_not_exists()`. Blaxel first checks for an existing sandbox with the provided `name` and either retrieves it or creates a new one using your specified configuration. To reuse sandboxes by your own identifier instead of a name, see [Create one sandbox per external ID](#create-one-sandbox-per-external-id).
+The recommended pattern for sandbox creation is `createIfNotExists()` / `create_if_not_exists()`. Blaxel first checks for an existing sandbox with the provided `name` and either retrieves it or creates a new one using your specified configuration. Concurrent calls with the same `name` get the same sandbox. If you would rather key sandboxes on your own identifier without choosing a name, see [Create one sandbox per external ID](#create-one-sandbox-per-external-id).
 
 <CodeGroup>
 
@@ -400,7 +400,7 @@ sandboxes = await SandboxInstance.list(external_id="session-abc-123")
 
 #### Create one sandbox per external ID
 
-Call `createIfNotExists()` / `create_if_not_exists()` with an `externalId` and no `name` to get one sandbox per external ID. Blaxel returns the most recent live sandbox with that external ID, or creates one and names it. Concurrent calls with the same external ID create a single sandbox, so you can call it on every request without your own lock or mapping table.
+A `name` is the simplest key for `createIfNotExists()` / `create_if_not_exists()`. If your key is your own identifier (a user, session or job ID) and you would rather not build a sandbox name from it, pass it as `externalId` and leave out `name`. The call then works the same way on the external ID: Blaxel returns the most recent live sandbox with that external ID, or creates one and names it, and concurrent calls with the same external ID create a single sandbox.
 
 <CodeGroup>
 
