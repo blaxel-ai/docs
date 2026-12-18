@@ -132,7 +132,7 @@ When developing locally, you can also **log in to your workspace with Blaxel CLI
 
 </Accordion>
 
-The recommended pattern for sandbox creation is `createIfNotExists()` / `create_if_not_exists()`. Blaxel first checks for an existing sandbox with the provided `name` and either retrieves it or creates a new one using your specified configuration.
+The recommended pattern for sandbox creation is `createIfNotExists()` / `create_if_not_exists()`. Blaxel first checks for an existing sandbox with the provided `name` and either retrieves it or creates a new one using your specified configuration. Concurrent calls with the same `name` get the same sandbox. To use your own identifier as the key instead of a name, see [Create one sandbox per external ID](#create-one-sandbox-per-external-id).
 
 <CodeGroup>
 
@@ -342,7 +342,7 @@ External IDs are backed by a dedicated database index, making lookups fast regar
 Rules for `externalId`:
 
 - Max 64 characters, alphanumeric and dashes only (`a-z`, `A-Z`, `0-9`, `-`)
-- Not unique: multiple sandboxes can share the same value
+- Not unique: multiple sandboxes can share the same value (to get only one per external ID, see [Create one sandbox per external ID](#create-one-sandbox-per-external-id))
 - Mutable: can be changed after creation
 - Omitting it on update preserves the current value
 
@@ -397,6 +397,56 @@ sandboxes = await SandboxInstance.list(external_id="session-abc-123")
 ```
 
 </CodeGroup>
+
+#### Create one sandbox per external ID
+
+`createIfNotExists()` / `create_if_not_exists()` looks for an existing sandbox by one key:
+
+- If you pass a `name` (or a `displayName`), the key is the name. The external ID is only a tag.
+- If you leave out `name`, the key is the external ID.
+
+| Calls | Result |
+|---|---|
+| `externalId: "user-42"` and no `name`, several times, even at the same moment | One sandbox. The first call creates it, the others get it back. |
+| `name: "abc"` and `externalId: "user-42"`, then `name: "def"` and `externalId: "user-42"` | Two sandboxes. The names differ, so the keys differ. |
+
+Use the external ID as the key when your identifier is a user, session or job ID and you don't want to choose a sandbox name. Blaxel names the sandbox for you.
+
+<CodeGroup>
+
+```typescript TypeScript
+// Safe to call on every request: the first call creates the sandbox, the others get it back.
+const sandbox = await SandboxInstance.createIfNotExists({
+  externalId: "user-42",
+  image: "blaxel/base-image:latest",
+  region: "us-pdx-1"
+});
+```
+
+```python Python
+sandbox = await SandboxInstance.create_if_not_exists({
+    "external_id": "user-42",
+    "image": "blaxel/base-image:latest",
+    "region": "us-pdx-1"
+})
+```
+
+```shell cURL
+curl -X POST "https://api.blaxel.ai/v0/sandboxes?createIfNotExist=true" \
+  -H "Authorization: Bearer $BL_API_KEY" \
+  -H "X-Blaxel-Workspace: $BL_WORKSPACE" \
+  -H "Content-Type: application/json" \
+  -d '{"metadata": {"externalId": "user-42"}, "spec": {"runtime": {"image": "blaxel/base-image:latest"}, "region": "us-pdx-1"}}'
+```
+
+</CodeGroup>
+
+Good to know:
+
+- If live sandboxes already have this external ID, including ones created with a name, the call returns the most recent one and creates nothing.
+- The returned sandbox keeps its own settings: the image, memory, region and environment variables of the call are not applied to it.
+- The call never returns or changes a sandbox that has a different external ID. In the rare case where Blaxel finds no free name for the new sandbox, the call fails with `409 RESOURCE_ALREADY_EXISTS`: pass a `name` instead.
+- In Python, `external_id` at creation, `get_by_external_id()` and `list(external_id=...)` come in the same SDK release as this behavior.
 
 ### Kernel networking
 
