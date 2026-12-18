@@ -97,6 +97,76 @@ volume = await VolumeInstance.create_if_not_exists({
 
 Template revisions are incremental and auto-generated. The system maintains a limited number of versions for each template.
 
+## Build a template from a source
+
+A template can also be described by a **source** instead of an uploaded folder. The platform builds the template from it, on each host the first time a sandbox there uses it, and keeps it for the next sandboxes. A source has:
+
+- `files`: archives (`tar` or `tar.zst`) the host downloads over https and unpacks at the root of the template.
+- `image` and `command`: a build VM of that image runs the command once the archives are unpacked, with the template mounted. It finishes the content (permissions, generated files) and exits 0.
+- `size`: the size of the template's filesystem, in MB.
+
+<CodeGroup>
+```typescript TypeScript
+import { VolumeTemplateInstance } from "@blaxel/core";
+
+const template = await VolumeTemplateInstance.createIfNotExists({
+  name: "node-modules",
+  source: {
+    image: "blaxel/base-image:latest",
+    command: ["sh", "-c", "chown -R 1000:1000 /data"],
+    size: 10240,
+    files: [
+      { name: "deps.tar.zst", url: "https://example.com/deps.tar.zst", size: 734003200, extract: "tar.zst" },
+    ],
+  },
+});
+```
+
+```python Python
+from blaxel.core import VolumeTemplateInstance
+
+template = await VolumeTemplateInstance.create_if_not_exists({
+    "name": "node-modules",
+    "source": {
+        "image": "blaxel/base-image:latest",
+        "command": ["sh", "-c", "chown -R 1000:1000 /data"],
+        "size": 10240,
+        "files": [
+            {"name": "deps.tar.zst", "url": "https://example.com/deps.tar.zst", "size": 734003200, "extract": "tar.zst"},
+        ],
+    },
+})
+```
+</CodeGroup>
+
+Each distinct source is a version of the template. To publish a new one, replace the source with `VolumeTemplateInstance.update("node-modules", newSource)` (`update("node-modules", new_source)` in Python). Sandboxes already created keep the version they started with.
+
+Start an ephemeral volume of a sandbox from the template. `sizeMb` is how much the sandbox can write on top of the template's data:
+
+<CodeGroup>
+```typescript TypeScript
+const sandbox = await SandboxInstance.create({
+  region: "us-pdx-1",
+  volumes: [{ name: "deps", mountPath: "/data", type: "ephemeral", sizeMb: 4096, template: "node-modules" }],
+});
+```
+
+```python Python
+sandbox = await SandboxInstance.create({
+    "region": "us-pdx-1",
+    "volumes": [
+        {"name": "deps", "mount_path": "/data", "type": "ephemeral", "size_mb": 4096, "template": "node-modules"}
+    ],
+})
+```
+</CodeGroup>
+
+Use `"node-modules:<version>"` to pin a version. On a host that does not have the template yet, the sandbox waits for the build: its creation answers `202` and the sandbox stays `DEPLOYING` until the build ends.
+
+### Storage quota
+
+The size of every version of every template in your account counts against the **total volume template size** quota (`volume_template_total_max_size`). A source version counts its `size` and an uploaded version counts its archive. A new version that would exceed the quota is refused with HTTP 429: delete old versions or templates, or move to a higher [tier](/Security/Quotas). The number of templates and of versions per template are limited as well.
+
 ## Manage volume templates
 
 List all available templates in your workspace:
