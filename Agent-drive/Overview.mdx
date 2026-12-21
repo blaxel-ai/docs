@@ -187,37 +187,45 @@ Entries also take the optional `drivePath` and `readOnly` options described belo
 ```tsx TypeScript
 import { SandboxInstance } from "@blaxel/core";
 
-const config = { image: "blaxel/base-image:latest", region: "us-was-1" };
+// ttl: both demo sandboxes expire after an hour, even if a step fails
+const config = { image: "blaxel/base-image:latest", region: "us-was-1", ttl: "1h" };
+// A new name on each run, so the demo never writes into a drive you already use
+const driveName = `demo-drive-${Date.now()}`;
 
-// Create the drive "app-data" and mount it at /mnt/data
+// Create the drive and mount it at /mnt/data
 const sandbox = await SandboxInstance.create(config, {
-  mountDrives: [{ create: { name: "app-data" }, mountPath: "/mnt/data" }],
+  mountDrives: [{ create: { name: driveName }, mountPath: "/mnt/data" }],
 });
 await sandbox.fs.write("/mnt/data/hello.txt", "hello");
 
 // Mount the same drive, read-only, in a second sandbox
 const reader = await SandboxInstance.create(config, {
-  mountDrives: [{ driveName: "app-data", mountPath: "/mnt/data", readOnly: true }],
+  mountDrives: [{ driveName, mountPath: "/mnt/data", readOnly: true }],
 });
 console.log(await reader.fs.read("/mnt/data/hello.txt")); // hello
 ```
 
 ```python Python
+import time
+
 from blaxel.core import SandboxInstance
 
-config = {"image": "blaxel/base-image:latest", "region": "us-was-1"}
+# ttl: both demo sandboxes expire after an hour, even if a step fails
+config = {"image": "blaxel/base-image:latest", "region": "us-was-1", "ttl": "1h"}
+# A new name on each run, so the demo never writes into a drive you already use
+drive_name = f"demo-drive-{int(time.time())}"
 
-# Create the drive "app-data" and mount it at /mnt/data
+# Create the drive and mount it at /mnt/data
 sandbox = await SandboxInstance.create(
     config,
-    mount_drives=[{"create": {"name": "app-data"}, "mount_path": "/mnt/data"}],
+    mount_drives=[{"create": {"name": drive_name}, "mount_path": "/mnt/data"}],
 )
 await sandbox.fs.write("/mnt/data/hello.txt", "hello")
 
 # Mount the same drive, read-only, in a second sandbox
 reader = await SandboxInstance.create(
     config,
-    mount_drives=[{"drive_name": "app-data", "mount_path": "/mnt/data", "read_only": True}],
+    mount_drives=[{"drive_name": drive_name, "mount_path": "/mnt/data", "read_only": True}],
 )
 print(await reader.fs.read("/mnt/data/hello.txt"))  # hello
 ```
