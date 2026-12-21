@@ -13,7 +13,7 @@ Agent Drive is a distributed filesystem that can be mounted to multiple sandboxe
 
 Unlike [volumes](/Volumes/Overview), which are block storage devices attached at sandbox creation to a single sandbox, drives behave like a shared cloud filesystem, but mounted directly into a sandbox's file tree. An optimized FUSE client built specifically for this filesystem is added directly to the sandbox or agent to give a POSIX-compliant interface.
 
-- A drive can be attached to an already-running sandbox at any mount path, without needing to recreate the sandbox.
+- A drive can be mounted when you create a sandbox, or attached later to an already-running sandbox at any mount path, without needing to recreate the sandbox.
 - Multiple sandboxes can mount the same drive simultaneously with full read-write access.
 - A specific subdirectory of a drive can be mounted using `drivePath` (instead of mounting the entire drive).
 - Drives scale automatically with no fixed capacity limits. Pre-provisioning or run-time resizing is not required.
@@ -118,7 +118,7 @@ drive = await DriveInstance.create_if_not_exists(
 
 ## Mount a drive to a sandbox
 
-Drives cannot be attached in the sandbox create call. Unlike [volumes](/Sandboxes/Volumes#attach-a-volume-to-a-sandbox), which use `volumes: [{ name, mountPath }]` at creation, drives are mounted afterward. Create or get a drive in the same region as your sandbox, then call `sandbox.drives.mount(...)`.
+You can mount drives in the sandbox create call (see [Mount drives when creating a sandbox](#mount-drives-when-creating-a-sandbox)), or mount them on a running sandbox. To mount a drive on a running sandbox, create or get a drive in the same region as your sandbox, then call `sandbox.drives.mount(...)`.
 
 Specify the `driveName`, the `mountPath` (where the drive will appear in the sandbox's filesystem), and optionally the `drivePath` (a subdirectory within the drive to mount).
 
@@ -170,6 +170,59 @@ bl drive mount --sandbox my-app --drive my-app-data --mount-path /mnt/data
 </CodeGroup>
 
 Once mounted, any file written to `/mnt/data` inside the sandbox will be stored on the drive and persist even after the sandbox is deleted.
+
+### Mount drives when creating a sandbox
+
+Pass `mountDrives` (Python: `mount_drives`) to `SandboxInstance.create(...)` or `createIfNotExists(...)` (Python: `create_if_not_exists(...)`) to get a sandbox with its drives already mounted, in one call. This requires `@blaxel/core` 0.3.32 or later, or `blaxel` 0.4.23 or later for Python.
+
+Each entry takes a `mountPath`, and either:
+
+- `driveName`: an existing drive, which must be in the sandbox's region.
+- `create`: a new drive, created in the sandbox's region. If you give it a `name` and a drive with that name already exists, that drive is reused.
+
+Entries also take the optional `drivePath` and `readOnly` options described below.
+
+<CodeGroup>
+
+```tsx TypeScript
+import { SandboxInstance } from "@blaxel/core";
+
+const sandbox = await SandboxInstance.createIfNotExists(
+  { name: "my-app", image: "blaxel/base-image:latest", region: "us-was-1" },
+  {
+    mountDrives: [
+      { create: { name: "my-app-data" }, mountPath: "/mnt/data" },
+      { driveName: "shared-assets", mountPath: "/mnt/assets", readOnly: true },
+    ],
+  },
+);
+```
+
+```python Python
+from blaxel.core import SandboxInstance
+
+sandbox = await SandboxInstance.create_if_not_exists(
+    {"name": "my-app", "image": "blaxel/base-image:latest", "region": "us-was-1"},
+    mount_drives=[
+        {"create": {"name": "my-app-data"}, "mount_path": "/mnt/data"},
+        {"drive_name": "shared-assets", "mount_path": "/mnt/assets", "read_only": True},
+    ],
+)
+```
+
+</CodeGroup>
+
+The sandbox starts with `my-app-data` mounted at `/mnt/data` and the existing `shared-assets` drive mounted read-only at `/mnt/assets`.
+
+With `createIfNotExists` (Python: `create_if_not_exists`), every new drive needs a `name`. Otherwise each call would create another drive.
+
+If a drive can't be set up or mounted, the create call throws `SandboxDriveSetupError`. The sandbox and the mounts made so far are kept, and the error gives you:
+
+- `sandbox`: the created sandbox.
+- `driveNames` (Python: `drive_names`): the drives left in place.
+- `createdDrives` (Python: `created_drives`): the drives among them that this call created.
+
+Drives that this call created without a `name` and did not mount are deleted. A drive you named is never deleted, because another call may be using it.
 
 ### Mount a subdirectory
 
