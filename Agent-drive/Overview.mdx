@@ -187,50 +187,32 @@ Entries also take the optional `drivePath` and `readOnly` options described belo
 ```tsx TypeScript
 import { SandboxInstance } from "@blaxel/core";
 
-// ttl: both demo sandboxes expire after an hour, even if a step fails
-const config = { image: "blaxel/base-image:latest", region: "us-was-1", ttl: "1h" };
-// A new name on each run, so the demo never writes into a drive you already use
-const driveName = `demo-drive-${Date.now()}`;
-
-// Create the drive and mount it at /mnt/data
-const sandbox = await SandboxInstance.create(config, {
-  mountDrives: [{ create: { name: driveName }, mountPath: "/mnt/data" }],
-});
-await sandbox.fs.write("/mnt/data/hello.txt", "hello");
-
-// Mount the same drive, read-only, in a second sandbox
-const reader = await SandboxInstance.create(config, {
-  mountDrives: [{ driveName, mountPath: "/mnt/data", readOnly: true }],
-});
-console.log(await reader.fs.read("/mnt/data/hello.txt")); // hello
+const sandbox = await SandboxInstance.create(
+  { name: "my-app", image: "blaxel/base-image:latest", region: "us-was-1" },
+  {
+    mountDrives: [
+      { create: { name: "my-app-data" }, mountPath: "/mnt/data" },
+      { driveName: "shared-assets", mountPath: "/mnt/assets", readOnly: true },
+    ],
+  },
+);
 ```
 
 ```python Python
-import time
-
 from blaxel.core import SandboxInstance
 
-# ttl: both demo sandboxes expire after an hour, even if a step fails
-config = {"image": "blaxel/base-image:latest", "region": "us-was-1", "ttl": "1h"}
-# A new name on each run, so the demo never writes into a drive you already use
-drive_name = f"demo-drive-{int(time.time())}"
-
-# Create the drive and mount it at /mnt/data
 sandbox = await SandboxInstance.create(
-    config,
-    mount_drives=[{"create": {"name": drive_name}, "mount_path": "/mnt/data"}],
+    {"name": "my-app", "image": "blaxel/base-image:latest", "region": "us-was-1"},
+    mount_drives=[
+        {"create": {"name": "my-app-data"}, "mount_path": "/mnt/data"},
+        {"drive_name": "shared-assets", "mount_path": "/mnt/assets", "read_only": True},
+    ],
 )
-await sandbox.fs.write("/mnt/data/hello.txt", "hello")
-
-# Mount the same drive, read-only, in a second sandbox
-reader = await SandboxInstance.create(
-    config,
-    mount_drives=[{"drive_name": drive_name, "mount_path": "/mnt/data", "read_only": True}],
-)
-print(await reader.fs.read("/mnt/data/hello.txt"))  # hello
 ```
 
 </CodeGroup>
+
+The sandbox starts with `my-app-data` mounted at `/mnt/data` and the existing `shared-assets` drive mounted read-only at `/mnt/assets`.
 
 With `createIfNotExists` (Python: `create_if_not_exists`), every new drive needs a `name`. Otherwise each call would create another drive.
 
