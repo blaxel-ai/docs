@@ -187,7 +187,7 @@ Entries also take the optional `drivePath` and `readOnly` options described belo
 ```tsx TypeScript
 import { SandboxInstance } from "@blaxel/core";
 
-const sandbox = await SandboxInstance.create(
+const sandbox = await SandboxInstance.createIfNotExists(
   { name: "my-app", image: "blaxel/base-image:latest", region: "us-was-1" },
   {
     mountDrives: [
@@ -201,7 +201,7 @@ const sandbox = await SandboxInstance.create(
 ```python Python
 from blaxel.core import SandboxInstance
 
-sandbox = await SandboxInstance.create(
+sandbox = await SandboxInstance.create_if_not_exists(
     {"name": "my-app", "image": "blaxel/base-image:latest", "region": "us-was-1"},
     mount_drives=[
         {"create": {"name": "my-app-data"}, "mount_path": "/mnt/data"},
