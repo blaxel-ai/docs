@@ -11,9 +11,9 @@ Some workloads build a large dataset once, then run many sandboxes that only rea
 Answer the first three questions in order and stop at the first match. Then check the last one.
 
 - Agent Drive is enabled for your workspace and the sandboxes run in `us-was-1`, the data changes often or many sandboxes read it at the same time, and reads are mostly large files: use [Agent Drive](#agent-drive), mounted read-only. If the hot path opens thousands of small files (`rg`, `grep`, an index), test it first and consider a volume or the image; see the note under Agent Drive.
-- The data and the rest of the image stay under 3 GB, and the data changes rarely: [bake it into the image](#bake-the-data-into-the-image).
+- The data changes rarely and, on Mark 3.0, the data and the rest of the image stay under 3 GB: [bake it into the image](#bake-the-data-into-the-image).
 - Each sandbox needs its own writable copy, or needs local-disk reads, and you run few sandboxes at once: create one [volume per sandbox from a volume template](#one-volume-per-sandbox-from-a-template).
-- Whatever the storage, if the sandboxes also need a warm process, such as an index server already loaded: [fork a prepared sandbox](#snapshots-and-forks), with the data in the image or on a drive.
+- If the sandboxes also need a warm process, such as an index server already loaded: [fork a prepared sandbox](#snapshots-and-forks), with the data in the image. Forks run on Carbon, where Agent Drive is not available.
 
 <Warning>
   Do not copy a large dataset into the sandbox filesystem at runtime. Files written at runtime live in the sandbox's memory, so a 60 GB dataset needs more than 60 GB of memory in every sandbox, and in every fork.
@@ -46,9 +46,9 @@ Mount the drive with `readOnly` in the reader sandboxes, and read-write only in 
 ### Limits
 
 - Agent Drive is in private preview, and only in the `us-was-1` region. The drive and the sandboxes must be in the same region.
-- Reads go over the network to the drive's storage. Each mount keeps a local read cache of 128 MB, so a dataset much larger than that is mostly read from the network.
+- Reads go over the network to the drive's storage. Each mount keeps a local read cache of 32 MB, so a dataset larger than that is mostly read from the network.
 - Many small random reads are the slowest pattern for a network filesystem. Tools such as `rg`, `grep` or `cat` across thousands of small files, or a search index that seeks across a large file, hit this pattern.
-- Each mount runs a filesystem client inside the sandbox. It uses about 180 MB of the sandbox's memory, including its read cache. A mount is refused when the sandbox does not have that memory free.
+- Each mount runs a filesystem client inside the sandbox. It uses about 130 MB of the sandbox's memory, including its read cache. A mount is refused when the sandbox has less than 160 MB of memory free.
 - A write becomes visible to other sandboxes only after the writer closes or syncs the file. See [Consistency between sandboxes](/Agent-drive/Overview#consistency-between-sandboxes).
 
 <Note>
@@ -86,7 +86,7 @@ A [custom sandbox image](/Sandboxes/Templates) can include the data. The image i
 
 ### When to use it
 
-- The whole image, data included, stays under 3 GB.
+- On Mark 3.0, the whole image, data included, stays under 3 GB.
 - The data changes rarely, for example once per release.
 - Every sandbox should start with the data, with no mount step.
 
@@ -94,7 +94,7 @@ A [custom sandbox image](/Sandboxes/Templates) can include the data. The image i
 
 - Every change to the data means a new image. You rebuild it, push it, then create new sandboxes from it. A large image takes longer to build, upload and import.
 - A build reuses unchanged layers only when you set a build cache drive with `cacheDrive` in the [deployment reference](/deployment-reference). Without it, every build starts from scratch, even when only the top layer changed.
-- When the built image is over 3,000 MiB, the build log shows a warning. On [Mark 3.0](/Infrastructure/Gens), an image that large can fail to start with no output from the sandbox, and more memory does not fix it. Newer generations start these images.
+- On [Mark 3.0](/Infrastructure/Gens), an image over 3,000 MiB can fail to start with no output from the sandbox, and more memory does not fix it. Carbon starts these images.
 - Larger images boot more slowly. [Image slimming](/Sandboxes/Templates#image-slimming) removes caches and build tools, but not your data.
 - Anyone who can create sandboxes from the image can read the data. Keep sensitive data in a workspace that only the right people can access.
 
@@ -116,11 +116,12 @@ A [fork](/Sandboxes/Fork) starts a new sandbox from the exact state of another s
 - Snapshots and forks are in private preview and run on [Carbon](/Infrastructure/Gens) only.
 - A fork inherits the memory size of its source.
 - Files written at runtime live in the sandbox's memory. On Carbon, this writable layer can grow to 80% of the sandbox's memory by default. Data you copy in at runtime is part of the memory of every fork.
-- Files that come from the image are not in this writable layer. Data on a drive is not either.
+- Files that come from the image are not in this writable layer.
+- Agent Drive is not available on Carbon, so a fork cannot mount a drive.
 
 ### Cost
 
-You pay for the memory of each fork, as for any sandbox. Keep the large data in the image or on a drive, and fork only the warm processes on top of it.
+You pay for the memory of each fork, as for any sandbox. Keep the large data in the image, and fork only the warm processes on top of it.
 
 ## Combine the options
 
@@ -128,7 +129,7 @@ The options work together. Common combinations are:
 
 - Tools and stable reference data in the image, data that changes often on a read-only drive.
 - A drive as the shared source, copied once into a per-sandbox volume when a sandbox needs local-disk reads. Large sequential copies suit a network filesystem better than many small random reads.
-- A prepared sandbox that mounts the drive and starts its index server, then forked for each worker.
+- Large data in the image, and a prepared sandbox that starts its index server, then forked for each worker.
 
 Test your own read pattern before you choose. Run the commands your workers run, such as an `rg` search across the tree, from a sandbox in the target region, against each option.
 
