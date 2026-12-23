@@ -1,7 +1,7 @@
 ---
 title: 'Agent Drive overview'
 sidebarTitle: 'Overview'
-description: 'Agent Drive is a distributed filesystem mountable to multiple sandboxes or agents simultaneously, with concurrent read-write access and built-in replication.'
+description: 'Agent Drive is now Baseten Drives. A distributed filesystem mountable to multiple sandboxes or agents simultaneously, with concurrent read-write access and built-in replication.'
 tag: "private preview"
 ---
 
@@ -12,7 +12,7 @@ tag: "private preview"
 Agent Drive is a distributed filesystem that can be mounted to multiple sandboxes or agents at any time, including while they are already running. Drives support concurrent read-write access (RWX) from multiple sandboxes simultaneously, with built-in replication for durability.
 
 <Info>
-  Blaxel is now Baseten Sandboxes. The Baseten equivalent of Agent Drive is [Drives](https://docs.baseten.co/drives/overview), also in private preview.
+  Blaxel is now Baseten Sandboxes. Agent Drive is now Baseten Drives. To use drives on Baseten, see the [Baseten Drives documentation](https://docs.baseten.co/drives/overview).
 </Info>
 
 Unlike [volumes](/Volumes/Overview), which are block storage devices attached at sandbox creation to a single sandbox, drives behave like a shared cloud filesystem, but mounted directly into a sandbox's file tree. An optimized FUSE client built specifically for this filesystem is added directly to the sandbox or agent to give a POSIX-compliant interface.
