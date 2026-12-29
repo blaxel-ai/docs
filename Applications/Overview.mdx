@@ -699,13 +699,7 @@ Pass environment variables to your application through the spec-level `envs` fie
 
 ## Memory and compute
 
-Memory allocation is set per revision in megabytes. The default is 2048 MB. CPU resources are allocated proportionally based on memory (CPU = memory / 2048 cores).
-
-| Memory | CPU cores |
-|--------|-----------|
-| 2048 MB | 1 core |
-| 4096 MB | 2 cores |
-| 8192 MB | 4 cores |
+Memory allocation is set per revision in megabytes. The default is 2048 MB. CPU resources are allocated accordingly by Blaxel based on your selected memory allocation and are not charged separately. For example, an application with 8 GB memory is allocated 4 CPU cores, while one with 16 GB memory is allocated 6 CPU cores.
 
 ## Application deployment statuses
 
