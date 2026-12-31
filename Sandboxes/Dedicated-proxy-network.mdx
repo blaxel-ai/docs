@@ -119,6 +119,7 @@ In `off` mode:
 - The dedicated proxies of the workspace are stopped. They keep their settings, and their status is `DEACTIVATED`.
 - Nothing deploys a proxy while the mode is `off`
 - A sandbox with proxy settings is refused when it is created or updated. It never runs without its proxy.
+- A sandbox that already runs through a proxy keeps its settings, and its requests through the proxy fail until the proxies run again
 
 Going back to `default` or `forced` deploys the stopped proxies again.
 
