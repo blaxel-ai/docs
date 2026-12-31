@@ -185,7 +185,7 @@ asyncio.run(main())
 
 `allowedDomains` and `forbiddenDomains` decide which destinations a sandbox can reach through the proxy. Set them under `network.proxy`. The same lists at the top level of `network` are deprecated and kept for backward compatibility.
 
-The pattern syntax, including HTTP methods and paths, is described in [Domain filtering](./Proxy-domains). A blocked request receives an HTTP `403` response with a `Proxy-Error: firewall_blocked` header.
+The pattern syntax, including HTTP methods and paths, is described in [Domain filtering](./Proxy-domains). A blocked plain HTTP request receives an HTTP `403` response with a `Proxy-Error: firewall_blocked` header. For a blocked HTTPS request, the proxy answers `403` when the client opens the connection, so the client reports a failed proxy connection.
 
 ### Ports
 
@@ -260,7 +260,7 @@ asyncio.run(main())
 
 ## Passthrough
 
-The proxy decrypts HTTPS traffic to inject headers and body fields. Some destinations pin their certificate and reject a connection that the proxy decrypted. List them in `passthrough`.
+The proxy decrypts the HTTPS traffic of the destinations that your routing rules name, to inject headers and body fields. Some destinations pin their certificate and reject a connection that the proxy decrypted. List them in `passthrough`.
 
 For a passthrough destination:
 
