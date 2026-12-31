@@ -261,13 +261,16 @@ asyncio.run(main())
 
 ## Passthrough
 
-The proxy decrypts the HTTPS traffic of the destinations that your routing rules name, to inject headers and body fields. Some destinations pin their certificate and reject a connection that the proxy decrypted. List them in `passthrough`.
+A dedicated proxy forwards HTTPS traffic without decrypting it, unless it has to read or change the requests. It decrypts the traffic to a destination in these cases:
 
-For a passthrough destination:
+| Case | What is decrypted | Passthrough exempts it |
+|---|---|---|
+| A routing rule or a workspace secret matches the destination | That destination | Yes |
+| The sandbox sets allowed or forbidden domains | Every destination | Yes |
+| A domain filter on the destination has a method or a path | That destination | No |
+| The sandbox turns on request logging with `network.proxy.logging` | Every destination | No |
 
-- The proxy forwards the connection without decrypting it
-- Domain filters still apply
-- No header or body field is injected
+Some destinations pin their certificate and reject a connection that the proxy decrypted. List them in `passthrough` when one of the first two cases applies to them. A common case is a routing rule with a wide destination such as `*.example.com`, where one host under it pins its certificate:
 
 <CodeGroup>
 
@@ -282,6 +285,12 @@ try {
     network: {
       proxy: {
         name: "my-proxy",
+        routing: [
+          {
+            destinations: ["*.example.com"],
+            headers: { "X-Team": "agents" },
+          },
+        ],
         passthrough: ["pinned.example.com"],
       },
     },
@@ -308,6 +317,12 @@ async def main():
                 "network": {
                     "proxy": {
                         "name": "my-proxy",
+                        "routing": [
+                            {
+                                "destinations": ["*.example.com"],
+                                "headers": {"X-Team": "agents"},
+                            },
+                        ],
                         "passthrough": ["pinned.example.com"],
                     },
                 },
@@ -322,10 +337,16 @@ asyncio.run(main())
 
 </CodeGroup>
 
+For a passthrough destination:
+
+- The proxy forwards the connection without decrypting it
+- Domain filters on the host still apply
+- No header or body field is injected
+
 Passthrough supports wildcards such as `*.example.com`. It differs from `bypass`: a bypass destination skips the proxy entirely, while a passthrough destination still goes through the proxy and its domain filters.
 
 <Note>
-  Passthrough applies on a dedicated proxy. It is ignored for a sandbox that turns on request logging with `network.proxy.logging`, because logging needs the requests decrypted.
+  Passthrough applies on a dedicated proxy. The shared proxy decrypts all HTTPS traffic.
 </Note>
 
 <CardGroup cols={2}>
