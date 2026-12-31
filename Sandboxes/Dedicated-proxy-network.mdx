@@ -1,0 +1,336 @@
+---
+title: 'Network controls'
+description: 'Force every sandbox of a Blaxel workspace through the proxy, block direct DNS, filter destinations by domain and port, and pass certificate-pinned hosts through undecrypted.'
+tag: 'private preview'
+---
+
+<Note>
+  This feature is currently in private preview and may change. It must be enabled for your workspace: [contact Blaxel](https://blaxel.ai/contact) to request access.
+</Note>
+
+A proxy only protects the traffic that goes through it. This page covers the settings that decide which traffic that is: the workspace proxy mode, the firewall rulesets of a sandbox, domain filters, and passthrough.
+
+## Workspace proxy mode
+
+The proxy mode is a workspace setting that decides how the sandboxes of the workspace use the proxy.
+
+| Mode | Behavior |
+|---|---|
+| `default` | A sandbox runs through the proxy only when it sets proxy or domain filter settings |
+| `forced` | Every sandbox created in the workspace runs through the proxy, whatever its creator asks for |
+| `off` | The dedicated proxies of the workspace are stopped, and sandboxes cannot use the proxy |
+
+<Tabs>
+  <Tab title="Console">
+    - Open the [Blaxel Console](https://app.blaxel.ai) and go to the workspace Settings.
+    - Under Sandbox settings, set Network proxy to Default, Forced, or Off.
+  </Tab>
+  <Tab title="SDK">
+    The mode is the `runtime.sandbox.proxyMode` field of the workspace. Read the workspace, set the field, and send the workspace back.
+
+    <CodeGroup>
+
+    ```typescript TypeScript
+    import { getWorkspace, updateWorkspace, settings, getBlaxelErrorMessage, getBlaxelErrorStatus } from "@blaxel/core";
+
+    try {
+      const { data: workspace } = await getWorkspace({
+        path: { workspaceName: settings.workspace },
+        throwOnError: true,
+      });
+      await updateWorkspace({
+        path: { workspaceName: settings.workspace },
+        throwOnError: true,
+        body: {
+          ...workspace,
+          runtime: {
+            ...workspace.runtime,
+            sandbox: { ...workspace.runtime?.sandbox, proxyMode: "forced" },
+          },
+        },
+      });
+    } catch (err) {
+      console.error("Mode was not changed:", getBlaxelErrorStatus(err), getBlaxelErrorMessage(err) ?? err);
+      throw err;
+    }
+    ```
+
+    ```python Python
+    import asyncio
+
+    from blaxel.core import BlaxelError, settings
+    from blaxel.core.client import client
+    from blaxel.core.client.api.workspaces.get_workspace import asyncio as get_workspace
+    from blaxel.core.client.api.workspaces.update_workspace import asyncio as update_workspace
+    from blaxel.core.client.models import Workspace
+
+
+    async def main():
+        try:
+            workspace = await get_workspace(settings.workspace, client=client)
+            if not isinstance(workspace, Workspace):
+                raise SystemExit(f"Workspace could not be read: {workspace}")
+            body = workspace.to_dict()
+            body.setdefault("runtime", {}).setdefault("sandbox", {})["proxyMode"] = "forced"
+            updated = await update_workspace(
+                settings.workspace, client=client, body=Workspace.from_dict(body)
+            )
+        except BlaxelError as e:
+            raise SystemExit(f"Mode was not changed: {e}")
+        if not isinstance(updated, Workspace):
+            raise SystemExit(f"Mode was not changed: {updated}")
+
+
+    asyncio.run(main())
+    ```
+
+    </CodeGroup>
+
+    An update that leaves `proxyMode` out keeps the stored mode. Send `default` to go back.
+  </Tab>
+</Tabs>
+
+<Note>
+  Changing workspace settings requires a workspace admin. A change of mode can take a few minutes to reach sandbox creation. A sandbox created in that time may still follow the previous mode, and it keeps what it was created with.
+</Note>
+
+### Forced mode
+
+In `forced` mode, a sandbox created in the workspace:
+
+- Runs through the proxy, even when it sets no proxy settings
+- Gets the `proxy` firewall ruleset, whatever its `network.firewall` says
+- Cannot be taken off the proxy by an update
+- Cannot name an egress gateway of its own. The creation is refused.
+
+Outbound traffic that does not go through the proxy is dropped, except to private addresses. That includes non-HTTP traffic, destinations listed in `network.proxy.bypass`, and traffic from a process that changed its proxy environment variables.
+
+Sandboxes that exist when the mode changes are left as they are. To check a sandbox, read `spec.network.proxy.forced`: it is `true` when the workspace mode put the sandbox on the proxy.
+
+<Warning>
+  Forced mode restricts forks. A forced sandbox can only be forked to another sandbox, and the fork is forced too. A fork to an application is refused, and so is the fork of a sandbox that does not run through the proxy behind the `proxy` firewall ruleset, such as one created before the mode was set.
+</Warning>
+
+### Off mode
+
+In `off` mode:
+
+- The dedicated proxies of the workspace are stopped. They keep their settings, and their status is `DEACTIVATED`.
+- Nothing deploys a proxy while the mode is `off`
+- A sandbox with proxy settings is refused when it is created or updated. It never runs without its proxy.
+
+Going back to `default` or `forced` deploys the stopped proxies again.
+
+## Block direct DNS
+
+A sandbox behind the `proxy` firewall ruleset can still resolve names through the platform DNS resolver. DNS queries are a known way to leak data. Add `no-dns` to the firewall rulesets to block DNS from the sandbox, on port 53.
+
+The proxy resolves names itself, so HTTP and HTTPS requests through the proxy keep working.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { SandboxInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await SandboxInstance.create({
+    name: "my-sandbox",
+    image: "blaxel/base-image:latest",
+    region: "us-pdx-1",
+    network: {
+      firewall: { rulesets: ["proxy", "no-dns"] },
+      proxy: { name: "my-proxy" },
+    },
+  });
+} catch (err) {
+  console.error("Sandbox creation failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, SandboxInstance
+
+
+async def main():
+    try:
+        await SandboxInstance.create(
+            {
+                "name": "my-sandbox",
+                "image": "blaxel/base-image:latest",
+                "region": "us-pdx-1",
+                "network": {
+                    "firewall": {"rulesets": ["proxy", "no-dns"]},
+                    "proxy": {"name": "my-proxy"},
+                },
+            }
+        )
+    except BlaxelError as e:
+        raise SystemExit(f"Sandbox creation failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+- `no-dns` only works together with the `proxy` ruleset
+- `no-dns` cannot be combined with the `dedicated-ip` ruleset
+- Firewall rulesets are set when the sandbox is created and cannot be changed afterwards
+
+## Allowed and forbidden domains
+
+`allowedDomains` and `forbiddenDomains` decide which destinations a sandbox can reach through the proxy. Set them under `network.proxy`. The same lists at the top level of `network` are deprecated and kept for backward compatibility.
+
+The pattern syntax, including HTTP methods and paths, is described in [Domain filtering](./Proxy-domains). A blocked request receives an HTTP `403` response with a `Proxy-Error: firewall_blocked` header.
+
+### Ports
+
+A pattern can name a destination port after the host:
+
+| Pattern | Matches |
+|---|---|
+| `api.example.com` | Every port of `api.example.com` |
+| `api.example.com:*` | Every port of `api.example.com` |
+| `api.example.com:8443` | Port 8443 only |
+
+For an HTTPS request, the port is the one the client connects to. A plain HTTP request whose URL names no port goes to port 80, so a pattern that only allows `:443` blocks it.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { SandboxInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await SandboxInstance.create({
+    name: "my-sandbox",
+    image: "blaxel/base-image:latest",
+    region: "us-pdx-1",
+    network: {
+      proxy: {
+        name: "my-proxy",
+        allowedDomains: ["api.example.com:443", "*.example.org"],
+        forbiddenDomains: ["admin.example.org"],
+      },
+    },
+  });
+} catch (err) {
+  console.error("Sandbox creation failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, SandboxInstance
+
+
+async def main():
+    try:
+        await SandboxInstance.create(
+            {
+                "name": "my-sandbox",
+                "image": "blaxel/base-image:latest",
+                "region": "us-pdx-1",
+                "network": {
+                    "proxy": {
+                        "name": "my-proxy",
+                        "allowedDomains": ["api.example.com:443", "*.example.org"],
+                        "forbiddenDomains": ["admin.example.org"],
+                    },
+                },
+            }
+        )
+    except BlaxelError as e:
+        raise SystemExit(f"Sandbox creation failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+<Tip>
+  Domain filters apply to traffic that reaches the proxy. Combine them with the `proxy` firewall ruleset, or with forced mode, so that no traffic can skip the proxy.
+</Tip>
+
+## Passthrough
+
+The proxy decrypts HTTPS traffic to inject headers and body fields. Some destinations pin their certificate and reject a connection that the proxy decrypted. List them in `passthrough`.
+
+For a passthrough destination:
+
+- The proxy forwards the connection without decrypting it
+- Domain filters still apply
+- No header or body field is injected
+
+<CodeGroup>
+
+```typescript TypeScript
+import { SandboxInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await SandboxInstance.create({
+    name: "my-sandbox",
+    image: "blaxel/base-image:latest",
+    region: "us-pdx-1",
+    network: {
+      proxy: {
+        name: "my-proxy",
+        passthrough: ["pinned.example.com"],
+      },
+    },
+  });
+} catch (err) {
+  console.error("Sandbox creation failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, SandboxInstance
+
+
+async def main():
+    try:
+        await SandboxInstance.create(
+            {
+                "name": "my-sandbox",
+                "image": "blaxel/base-image:latest",
+                "region": "us-pdx-1",
+                "network": {
+                    "proxy": {
+                        "name": "my-proxy",
+                        "passthrough": ["pinned.example.com"],
+                    },
+                },
+            }
+        )
+    except BlaxelError as e:
+        raise SystemExit(f"Sandbox creation failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+Passthrough supports wildcards such as `*.example.com`. It differs from `bypass`: a bypass destination skips the proxy entirely, while a passthrough destination still goes through the proxy and its domain filters.
+
+<Note>
+  Passthrough applies on a dedicated proxy. It is ignored for a sandbox that turns on request logging with `network.proxy.logging`, because logging needs the requests decrypted.
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="Dedicated proxies" icon="server" href="./Dedicated-proxy">
+    Create, deploy, upgrade, and stop a proxy.
+  </Card>
+  <Card title="Domain filtering" icon="filter" href="./Proxy-domains">
+    Review the pattern syntax for methods, domains, and paths.
+  </Card>
+</CardGroup>
