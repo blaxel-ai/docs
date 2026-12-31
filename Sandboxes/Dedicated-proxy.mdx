@@ -1,0 +1,488 @@
+---
+title: 'Dedicated proxies'
+description: 'Create, upgrade, stop, and delete a dedicated agent proxy that serves only the sandboxes of your Blaxel workspace.'
+tag: 'private preview'
+---
+
+<Note>
+  This feature is currently in private preview and is not recommended for production use. It must be enabled for your workspace: [contact us on Discord](https://discord.gg/CsWKUZUHFQ) or [request access](https://blaxel.ai/contact?message=I%20want%20to%20get%20preview%20access%20to%20dedicated%20proxies%20for%20the%20following%20use%20case%3A).
+</Note>
+
+A dedicated proxy is an agent proxy that runs for your workspace, in one region. The sandboxes that use it send their outbound traffic through it, and it injects [workspace secrets](./Dedicated-proxy-secrets) into their requests.
+
+The [proxy](./Proxy) pages describe routing rules, header and body injection, and domain filtering. Those features work the same way on a dedicated proxy. This section covers what a dedicated proxy adds:
+
+- [Workspace secrets](./Dedicated-proxy-secrets) that are stored once and referenced by name from routing rules
+- [Your own AWS KMS key](./Dedicated-proxy-kms) to encrypt secrets, so that only the proxy can decrypt them
+- [Network controls](./Dedicated-proxy-network) such as passthrough, a workspace-wide proxy mode, and DNS lockdown
+- Lifecycle operations: deploy, upgrade, and stop a proxy on demand
+
+## Requirements
+
+- Dedicated proxies enabled for your workspace
+- `@blaxel/core` 0.3.51 or later for TypeScript, or `blaxel` 0.4.36 or later for Python
+- `BL_WORKSPACE` and `BL_API_KEY` set in your environment, with an API key that has the admin role
+
+## Default proxies
+
+Every region has a default proxy named `default-<region>`, for example `default-us-pdx-1`. It is listed even before it is deployed. A sandbox that uses the proxy without naming one uses the default proxy of its region.
+
+A default proxy cannot be deleted, and its name prefix `default-` is reserved.
+
+## Create a proxy
+
+A proxy belongs to one region. A sandbox can only use a proxy of its own region.
+
+<Tabs>
+  <Tab title="Console">
+    - Log in to the [Blaxel Console](https://app.blaxel.ai/).
+    - Click **Agent proxies** in the left navigation menu.
+    - Click **Create proxy**.
+    - Enter a name and select the region.
+    - Optionally, select an egress gateway. See [Use dedicated egress IPs](#use-dedicated-egress-ips).
+
+    The Blaxel Console does not set `lockDestinations` or `sessionTags`, and does not attach a KMS. Use the SDK or the API for those.
+  </Tab>
+  <Tab title="SDK">
+    <CodeGroup>
+
+    ```typescript TypeScript
+    import { ProxyInstance, getBlaxelErrorMessage, getBlaxelErrorStatus } from "@blaxel/core";
+
+    try {
+      const proxy = await ProxyInstance.create({
+        name: "my-proxy",
+        region: "us-pdx-1",
+      });
+      console.log(proxy.name, proxy.status);
+    } catch (err) {
+      console.error("Create failed:", getBlaxelErrorStatus(err), getBlaxelErrorMessage(err) ?? err);
+      throw err;
+    }
+    ```
+
+    ```python Python
+    import asyncio
+
+    from blaxel.core import BlaxelError, ProxyInstance
+
+
+    async def main():
+        try:
+            proxy = await ProxyInstance.create({"name": "my-proxy", "region": "us-pdx-1"})
+        except BlaxelError as e:
+            raise SystemExit(f"Create failed: {e}")
+        print(proxy.name, proxy.status)
+
+
+    asyncio.run(main())
+    ```
+
+    </CodeGroup>
+  </Tab>
+</Tabs>
+
+`create` fails with HTTP 409 when a proxy with the same name exists. Use `createIfNotExists` (`create_if_not_exists` in Python) to get the existing proxy instead. The existing proxy is returned as it is: the settings you pass are not applied to it.
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` / `str` | Lowercase letters, digits, and hyphens. At most 49 characters. Must not start with `default-`. Cannot be changed. |
+| `region` | `string` / `str` | Region where the proxy runs. Defaults to the `BL_REGION` environment variable. Fixed at creation. |
+| `displayName` | `string` / `str` | Name shown in the Blaxel Console. At most 63 characters. |
+| `egressGateway` | `string` / `str` | Egress gateway the proxy's outbound traffic leaves through. Fixed at creation. |
+| `lockDestinations` | `boolean` / `bool` | When `true`, sandbox updates cannot change the destinations of a routing rule. Set at creation. |
+| `sessionTags` | `string[]` / `list[str]` | Sandbox label keys passed as AWS session tags. See [session tags](./Dedicated-proxy-kms#scope-decrypts-per-sandbox-with-session-tags). Fixed at creation. |
+| `leafCertificateLifetime` | `string` / `str` | How long the certificates the proxy presents to sandboxes stay valid. From `1h` to `168h`. Defaults to `24h`. |
+
+In Python, the same fields use snake case: `display_name`, `egress_gateway`, `lock_destinations`, `session_tags`, `leaf_certificate_lifetime`.
+
+## Proxy status
+
+A new proxy is not running. The first sandbox that uses it deploys it, so there is no deploy step before its first use.
+
+| Status | Meaning |
+|---|---|
+| `DEACTIVATED` | Not running. A proxy has this status before its first deploy, after a reset, and while the workspace [proxy mode](./Dedicated-proxy-network#workspace-proxy-mode) is `lockdown`. |
+| `DEPLOYING` | Starting |
+| `DEPLOYED` | Running |
+| `FAILED` | Could not start, or stopped running. [Deploy it again](#start-a-stopped-proxy). |
+| `DELETING` | Being deleted |
+
+## Use a proxy from a sandbox
+
+Set `network.proxy.name` when you create the sandbox. The sandbox and the proxy must be in the same region.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { SandboxInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  const sandbox = await SandboxInstance.create({
+    name: "my-sandbox",
+    image: "blaxel/base-image:latest",
+    region: "us-pdx-1",
+    network: {
+      proxy: {
+        name: "my-proxy",
+        routing: [
+          {
+            destinations: ["api.example.com"],
+            headers: { "X-Team": "agents" },
+          },
+        ],
+      },
+    },
+  });
+  console.log(sandbox.metadata.name);
+} catch (err) {
+  console.error("Sandbox creation failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, SandboxInstance
+
+
+async def main():
+    try:
+        sandbox = await SandboxInstance.create(
+            {
+                "name": "my-sandbox",
+                "image": "blaxel/base-image:latest",
+                "region": "us-pdx-1",
+                "network": {
+                    "proxy": {
+                        "name": "my-proxy",
+                        "routing": [
+                            {
+                                "destinations": ["api.example.com"],
+                                "headers": {"X-Team": "agents"},
+                            },
+                        ],
+                    },
+                },
+            }
+        )
+    except BlaxelError as e:
+        raise SystemExit(f"Sandbox creation failed: {e}")
+    print(sandbox.metadata.name)
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+Creation is refused when no proxy with that name exists in the region of the sandbox. To inject credentials, reference [workspace secrets](./Dedicated-proxy-secrets#reference-a-secret-from-a-routing-rule) from the routing rule.
+
+## Lock routing destinations
+
+By default, an update of a sandbox can change the destinations of its routing rules. A proxy created with `lockDestinations: true` refuses such updates with HTTP 400. This prevents an update from pointing a rule, and the secrets it injects, at another host.
+
+With `lockDestinations` on:
+
+- An update cannot change the destinations of an existing routing rule
+- An update cannot move the secrets of a rule to a rule with other destinations
+- An update can still add or remove a rule
+- To change destinations, recreate the sandbox
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await ProxyInstance.create({
+    name: "my-locked-proxy",
+    region: "us-pdx-1",
+    lockDestinations: true,
+  });
+} catch (err) {
+  console.error("Create failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, ProxyInstance
+
+
+async def main():
+    try:
+        await ProxyInstance.create(
+            {"name": "my-locked-proxy", "region": "us-pdx-1", "lock_destinations": True}
+        )
+    except BlaxelError as e:
+        raise SystemExit(f"Create failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+## Use dedicated egress IPs
+
+A proxy can send its outbound traffic through a [dedicated egress gateway](../Infrastructure/Dedicated-egress-gateways). Upstream services then see the dedicated IP addresses of the gateway for every sandbox that uses the proxy.
+
+- The workspace needs the dedicated egress IPs feature
+- The gateway must be in the region of the proxy and deployed
+- The gateway is chosen when the proxy is created and cannot be changed afterwards
+- A proxy on a gateway reaches upstream services over IPv4 only. A destination that is only reachable over IPv6 cannot be reached through it.
+
+In the Blaxel Console, select the gateway in the **Create proxy** form. With the SDK, pass its name as `egressGateway`:
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await ProxyInstance.create({
+    name: "my-egress-proxy",
+    region: "us-pdx-1",
+    egressGateway: "my-egress-gateway",
+  });
+} catch (err) {
+  console.error("Create failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, ProxyInstance
+
+
+async def main():
+    try:
+        await ProxyInstance.create(
+            {
+                "name": "my-egress-proxy",
+                "region": "us-pdx-1",
+                "egress_gateway": "my-egress-gateway",
+            }
+        )
+    except BlaxelError as e:
+        raise SystemExit(f"Create failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+<Note>
+  Set the gateway on the proxy, not on the sandbox. A sandbox that the workspace [forces onto the proxy](./Dedicated-proxy-network#workspace-proxy-mode) cannot name an egress gateway of its own.
+</Note>
+
+## Upgrade a proxy
+
+A deployed proxy keeps the proxy version it was deployed with. When a newer version is available, the proxy reports `upgradeAvailable: true`. Upgrading restarts the proxy on the current version.
+
+<Warning>
+  While the proxy restarts, the sandboxes that use it have no network through it. Upgrade during a quiet period.
+</Warning>
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  const proxy = await ProxyInstance.get("my-proxy");
+  if (proxy.upgradeAvailable) {
+    await proxy.upgrade();
+    await proxy.waitForStatus(["DEPLOYED"]);
+  }
+} catch (err) {
+  console.error("Upgrade failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, ProxyInstance
+
+
+async def main():
+    try:
+        proxy = await ProxyInstance.get("my-proxy")
+        if proxy.upgrade_available:
+            proxy = await (await proxy.upgrade()).wait()
+    except (BlaxelError, TimeoutError) as e:
+        raise SystemExit(f"Upgrade failed: {e}")
+    if proxy.status != "DEPLOYED":
+        raise SystemExit(f"Proxy is {proxy.status}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+A proxy that is not `DEPLOYED` cannot be upgraded: the call is refused with HTTP 409. [Deploy it](#start-a-stopped-proxy) instead.
+
+## Stop a proxy
+
+Reset a proxy to stop it at once, for example when you suspect a credential leak.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await ProxyInstance.reset("my-proxy");
+} catch (err) {
+  console.error("Reset failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, ProxyInstance
+
+
+async def main():
+    try:
+        await ProxyInstance.reset("my-proxy")
+    except BlaxelError as e:
+        raise SystemExit(f"Reset failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+A reset has the following effects:
+
+- The proxy stops and drops everything it holds in memory: decrypted secret values, cached credentials, and open connections
+- The proxy keeps its settings and its status becomes `DEACTIVATED`
+- Requests from the sandboxes that use it fail until the proxy runs again
+- Nothing restarts it automatically
+
+The call is refused with HTTP 409 when the proxy was never deployed, is being deleted, or could not be stopped yet. In the last case, send the reset again.
+
+### Start a stopped proxy
+
+Deploy the proxy to run it again after a reset or a failure.
+
+<Tabs>
+  <Tab title="Console">
+    In the [Blaxel Console](https://app.blaxel.ai/), go to **Agent proxies**, open the proxy, and click **Deploy**.
+  </Tab>
+  <Tab title="SDK">
+    <CodeGroup>
+
+    ```typescript TypeScript
+    import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+    try {
+      await ProxyInstance.deploy("my-proxy");
+      const proxy = await ProxyInstance.waitForStatus("my-proxy", ["DEPLOYED"]);
+      console.log(proxy.status);
+    } catch (err) {
+      console.error("Deploy failed:", getBlaxelErrorMessage(err) ?? err);
+      throw err;
+    }
+    ```
+
+    ```python Python
+    import asyncio
+
+    from blaxel.core import BlaxelError, ProxyInstance
+
+
+    async def main():
+        try:
+            proxy = await ProxyInstance.deploy("my-proxy")
+            proxy = await proxy.wait()
+        except (BlaxelError, TimeoutError) as e:
+            raise SystemExit(f"Deploy failed: {e}")
+        if proxy.status != "DEPLOYED":
+            raise SystemExit(f"Proxy is {proxy.status}")
+
+
+    asyncio.run(main())
+    ```
+
+    </CodeGroup>
+  </Tab>
+</Tabs>
+
+The deploy call returns once the deploy is requested. `waitForStatus` reads the proxy until it reaches the status you ask for, and throws when the proxy is `FAILED` or when the timeout passes (120 seconds by default). In Python, `wait` returns when the proxy leaves `DEPLOYING`, so check the final status.
+
+## Delete a proxy
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ProxyInstance, getBlaxelErrorMessage, getBlaxelErrorStatus } from "@blaxel/core";
+
+try {
+  await ProxyInstance.delete("my-proxy");
+} catch (err) {
+  console.error("Delete failed:", getBlaxelErrorStatus(err), getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, ProxyInstance
+
+
+async def main():
+    try:
+        await ProxyInstance.delete("my-proxy")
+    except BlaxelError as e:
+        raise SystemExit(f"Delete failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+A delete is refused in these cases:
+
+- The proxy is a default proxy
+- A sandbox still uses the proxy. Delete those sandboxes first.
+- The deploy of the proxy is starting (HTTP 409). Retry after a few seconds.
+
+When the proxy cannot be stopped, the call answers HTTP 503 and the proxy stays in `DELETING`. Send the delete again.
+
+## Limits
+
+- A workspace can hold 5 proxies. Default proxies that are running count toward this limit.
+- A proxy can have at most 5 KMS attached.
+- Only `leafCertificateLifetime` can change after creation. Changing it on a deployed proxy restarts the proxy.
+
+<CardGroup cols={2}>
+  <Card title="Workspace secrets" icon="key" href="./Dedicated-proxy-secrets">
+    Store a credential once and inject it from routing rules.
+  </Card>
+  <Card title="Bring your own KMS key" icon="lock" href="./Dedicated-proxy-kms">
+    Encrypt secrets with an AWS KMS key that only the proxy can use.
+  </Card>
+  <Card title="Network controls" icon="shield" href="./Dedicated-proxy-network">
+    Force the proxy for a workspace, block DNS, and filter destinations.
+  </Card>
+  <Card title="Proxy routing" icon="route" href="./Proxy-secrets-injection">
+    Review routing rules and header and body injection.
+  </Card>
+</CardGroup>

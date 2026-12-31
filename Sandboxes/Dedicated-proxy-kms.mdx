@@ -1,0 +1,457 @@
+---
+title: 'Bring your own KMS key'
+description: 'Encrypt workspace secrets with your own AWS KMS key and let a dedicated Blaxel proxy decrypt them through OIDC federation, scoped by an encryption context.'
+tag: 'private preview'
+---
+
+<Note>
+  This feature is currently in private preview and is not recommended for production use. It must be enabled for your workspace: [contact us on Discord](https://discord.gg/CsWKUZUHFQ) or [request access](https://blaxel.ai/contact?message=I%20want%20to%20get%20preview%20access%20to%20dedicated%20proxies%20for%20the%20following%20use%20case%3A).
+</Note>
+
+By default, [workspace secrets](./Dedicated-proxy-secrets) are encrypted with a key managed by Blaxel, the `default` KMS. You can register an AWS KMS key of your own instead. You then encrypt each secret yourself, before you send it. Blaxel stores the ciphertext and never reads it. Only the proxy decrypts it, with your key, when a request needs it.
+
+The proxy has no static credential for your AWS account. It presents a short-lived OIDC token and assumes an IAM role that you control. Blaxel never calls your key outside of the proxy.
+
+Registering a KMS requires `@blaxel/core` 0.3.51 or later for TypeScript, or `blaxel` 0.4.36 or later for Python.
+
+## What you need in AWS
+
+- A symmetric AWS KMS key
+- An IAM role that is allowed to call `kms:Decrypt` on that key, and nothing else
+- Permission to add an OpenID Connect identity provider to the account
+
+## Register the key
+
+Registering a KMS gives Blaxel the ARN of the key and the ARN of the role. It does not grant any access: you grant it in AWS in the next step.
+
+<Tabs>
+  <Tab title="Console">
+    - Log in to the [Blaxel Console](https://app.blaxel.ai/).
+    - Go to **Secrets** > **KMS**.
+    - Click **Add KMS**.
+    - Enter a name, the key ARN, and the role ARN.
+    - Click **Trust details** on the new line. It shows the issuer, audience, and subject to use in AWS.
+  </Tab>
+  <Tab title="SDK">
+    <CodeGroup>
+
+    ```typescript TypeScript
+    import { createKms, getBlaxelErrorMessage } from "@blaxel/core";
+
+    try {
+      const { data: kms } = await createKms({
+        throwOnError: true,
+        body: {
+          name: "my-kms",
+          provider: "aws-kms",
+          keyArn: "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+          auth: {
+            type: "oidc",
+            roleArn: "arn:aws:iam::111122223333:role/my-proxy-decrypt",
+          },
+        },
+      });
+      console.log(kms.oidc?.issuer, kms.oidc?.audience, kms.oidc?.subject);
+    } catch (err) {
+      console.error("KMS was not registered:", getBlaxelErrorMessage(err) ?? err);
+      throw err;
+    }
+    ```
+
+    ```python Python
+    import asyncio
+
+    from blaxel.core import BlaxelError
+    from blaxel.core.client import client
+    from blaxel.core.client.api.secrets.create_kms import asyncio as create_kms
+    from blaxel.core.client.models import KMS
+
+
+    async def main():
+        body = KMS.from_dict(
+            {
+                "name": "my-kms",
+                "provider": "aws-kms",
+                "keyArn": "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+                "auth": {
+                    "type": "oidc",
+                    "roleArn": "arn:aws:iam::111122223333:role/my-proxy-decrypt",
+                },
+            }
+        )
+        try:
+            kms = await create_kms(client=client, body=body)
+        except BlaxelError as e:
+            raise SystemExit(f"KMS was not registered: {e}")
+        if kms is None:
+            raise SystemExit("KMS was not registered")
+        print(kms.oidc.issuer, kms.oidc.audience, kms.oidc.subject)
+
+
+    asyncio.run(main())
+    ```
+
+    </CodeGroup>
+  </Tab>
+</Tabs>
+
+The key and the provider cannot be changed after creation. Only the role ARN can.
+
+## Trust the proxy in AWS
+
+The trust details of a KMS hold three values:
+
+| Value | Use |
+|---|---|
+| Issuer | URL of the OIDC issuer that signs the proxy's token: `https://oidc.api.blaxel.ai` |
+| Audience | The `aud` claim of the token. Use it as the client ID of the identity provider. |
+| Subject | A pattern for the `sub` claim. It matches every proxy of your workspace, including proxies created later, and no other workload. |
+
+First, add the issuer as an OpenID Connect identity provider in your AWS account, with the audience as client ID:
+
+```bash
+aws iam create-open-id-connect-provider \
+  --url https://oidc.api.blaxel.ai \
+  --client-id-list "<audience>"
+```
+
+Then set the trust policy of the role. Replace `<audience>` and `<subject>` with the values from the trust details:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/oidc.api.blaxel.ai"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": { "oidc.api.blaxel.ai:aud": "<audience>" },
+        "StringLike": { "oidc.api.blaxel.ai:sub": "<subject>" }
+      }
+    }
+  ]
+}
+```
+
+Compare the subject with `StringLike`: it is a pattern in which `*` stands for any value.
+
+<Tip>
+  To trust one proxy instead of every proxy of the workspace, replace the `deployment=*` part of the subject with the `deploymentId` of that proxy. A proxy that is deleted and created again under the same name gets a new `deploymentId`.
+</Tip>
+
+Finally, allow the role to decrypt with the key. Allow `kms:Decrypt` only, and require the [encryption context](#scope-decrypts-with-an-encryption-context) you encrypt with. For example, as the permissions policy of the role:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "kms:Decrypt",
+      "Resource": "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      "Condition": {
+        "StringEquals": {
+          "kms:EncryptionContext:host": "api.example.com",
+          "kms:EncryptionContext:app": "my-agent"
+        }
+      }
+    }
+  ]
+}
+```
+
+## Attach the KMS to a proxy
+
+A proxy decrypts secrets only with the KMS attached to it. Attach your KMS to the proxy that the sandboxes use. The Blaxel Console cannot attach a KMS: use the SDK or the API.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await ProxyInstance.attachKms("my-proxy", "my-kms");
+  await ProxyInstance.detachKms("my-proxy", "default");
+} catch (err) {
+  console.error("KMS was not attached:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, ProxyInstance
+
+
+async def main():
+    try:
+        await ProxyInstance.attach_kms("my-proxy", "my-kms")
+        await ProxyInstance.detach_kms("my-proxy", "default")
+    except BlaxelError as e:
+        raise SystemExit(f"KMS was not attached: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+Detaching `default` is optional. It makes your key the only one this proxy can use, so the proxy can no longer decrypt secrets stored with the Blaxel-managed key.
+
+- A proxy can have at most 5 KMS attached
+- Attaching a KMS requires its own permission, `kms:attach`. The permission to create a proxy does not include it.
+- The `default` KMS cannot be detached from the default proxy of a region
+
+## Scope decrypts with an encryption context
+
+An encryption context is a set of key-value pairs that AWS KMS binds to a ciphertext. The key decrypts only when the same context is presented. You choose the context when you encrypt, and you store it next to the secret so that the proxy can present it.
+
+A context value is either a fixed string or exactly one of these placeholders, which the proxy fills in for each request:
+
+| Placeholder | Filled in with |
+|---|---|
+| `{{request.host}}` | Host of the outbound request |
+| `{{request.method}}` | HTTP method of the outbound request |
+| `{{workspace.id}}` | ID of your workspace |
+| `{{workspace.name}}` | Name of your workspace |
+| `{{sandbox}}` | The sandbox that sends the request |
+| `{{account}}` | Your account. Filled in only by a proxy deployed for your workspace. |
+
+Placeholders tie a secret to the request it is used for. With `host` set to `{{request.host}}`, a request to another host does not produce the context you encrypted with. AWS KMS refuses the decrypt and the request fails.
+
+## Store a secret as ciphertext
+
+Encrypt the value with your key and the context. Use the real values in the context, not the placeholders:
+
+```bash
+aws kms encrypt \
+  --key-id arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab \
+  --plaintext fileb://vendor-key.txt \
+  --encryption-context host=api.example.com,app=my-agent \
+  --query CiphertextBlob --output text > vendor-key.b64
+```
+
+Store the base64 ciphertext as the value of the secret, with the name of your KMS and the context:
+
+<CodeGroup>
+
+```typescript TypeScript
+import { readFileSync } from "node:fs";
+import { upsertSecret, getBlaxelErrorMessage } from "@blaxel/core";
+
+const ciphertext = readFileSync("vendor-key.b64", "utf8").trim();
+
+try {
+  await upsertSecret({
+    throwOnError: true,
+    body: {
+      name: "vendor-key",
+      kms: "my-kms",
+      value: ciphertext,
+      encryptionContext: {
+        host: "{{request.host}}",
+        app: "my-agent",
+      },
+      destinations: ["api.example.com"],
+    },
+  });
+} catch (err) {
+  console.error("Secret was not stored:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+from pathlib import Path
+
+from blaxel.core import BlaxelError
+from blaxel.core.client import client
+from blaxel.core.client.api.secrets.upsert_secret import asyncio as upsert_secret
+from blaxel.core.client.models import Secret
+
+
+async def main():
+    ciphertext = Path("vendor-key.b64").read_text().strip()
+    body = Secret.from_dict(
+        {
+            "name": "vendor-key",
+            "kms": "my-kms",
+            "value": ciphertext,
+            "encryptionContext": {
+                "host": "{{request.host}}",
+                "app": "my-agent",
+            },
+            "destinations": ["api.example.com"],
+        }
+    )
+    try:
+        secret = await upsert_secret(client=client, body=body)
+    except BlaxelError as e:
+        raise SystemExit(f"Secret was not stored: {e}")
+    if secret is None:
+        raise SystemExit("Secret was not stored")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+Reference the secret from a routing rule as you would any [workspace secret](./Dedicated-proxy-secrets#reference-a-secret-from-a-routing-rule). Delete the plaintext and ciphertext files once the secret is stored.
+
+<Warning>
+  Set `destinations` even when the context contains the host. A secret is only sent where a routing rule references it, and its destinations limit the hosts those rules can send it to. Without destinations, any routing rule in the workspace can send the secret to any host.
+</Warning>
+
+## Check the KMS status
+
+A KMS you registered has the status `PENDING` until a proxy has decrypted a secret with it. Blaxel does not call your key to test it, so a role or a trust policy that does not work stays `PENDING`. The status clears after the first successful decrypt.
+
+Changing the role ARN sets the status back to `PENDING`.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { getKms, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  const { data: kms } = await getKms({ path: { kmsName: "my-kms" }, throwOnError: true });
+  console.log(kms.status ?? "reached");
+} catch (err) {
+  console.error("KMS could not be read:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError
+from blaxel.core.client import client
+from blaxel.core.client.api.secrets.get_kms import asyncio as get_kms
+
+
+async def main():
+    try:
+        kms = await get_kms("my-kms", client=client)
+    except BlaxelError as e:
+        raise SystemExit(f"KMS could not be read: {e}")
+    if kms is None:
+        raise SystemExit("KMS could not be read")
+    print(kms.status or "reached")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+## Scope decrypts per sandbox with session tags
+
+By default, a proxy opens one role session that all its sandboxes share. A proxy created with `sessionTags` opens one role session per sandbox instead, and passes the sandbox's labels as AWS session tags. Your IAM policies can then decide per sandbox with `aws:PrincipalTag`.
+
+`sessionTags` lists the label keys to pass, 4 at most. It is fixed when the proxy is created, and the Blaxel Console does not set it.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await ProxyInstance.create({
+    name: "my-tagged-proxy",
+    region: "us-pdx-1",
+    sessionTags: ["team"],
+  });
+} catch (err) {
+  console.error("Create failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError, ProxyInstance
+
+
+async def main():
+    try:
+        await ProxyInstance.create(
+            {"name": "my-tagged-proxy", "region": "us-pdx-1", "session_tags": ["team"]}
+        )
+    except BlaxelError as e:
+        raise SystemExit(f"Create failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+A sandbox created with the label `team: payments` then decrypts in a session tagged `team=payments`. A condition such as `"aws:PrincipalTag/team": "payments"` in the permissions policy of the role restricts a secret to the sandboxes of that team.
+
+<Warning>
+  With session tags, the trust policy of the role must also allow the `sts:TagSession` action for the Blaxel OIDC provider. Without it, every assume fails. A sandbox that lacks one of the listed labels gets no session.
+</Warning>
+
+## Revoke access
+
+You stay in control of the key. Any of these stops injection for the secrets stored with it:
+
+- Disable the key, or deny the role in AWS. The next decrypt fails, and the request that needed it fails with it.
+- Detach the KMS from the proxy. Requests are then sent without the secret.
+- [Stop the proxy](./Dedicated-proxy#stop-a-proxy). This also drops the values it already decrypted.
+
+Values that the proxy already decrypted stay in its memory until their [TTL](./Dedicated-proxy-secrets#set-how-long-a-value-stays-in-memory) ends. Use a `ttl` of `0s` for a secret that must stop working the moment the key refuses.
+
+## Delete a KMS
+
+A KMS cannot be deleted while a secret is stored with it, or while it is attached to a proxy. Delete the secrets stored with it, detach it from every proxy, then delete it. The `default` KMS cannot be edited or deleted.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { deleteKms, getBlaxelErrorMessage } from "@blaxel/core";
+
+try {
+  await deleteKms({ path: { kmsName: "my-kms" }, throwOnError: true });
+} catch (err) {
+  console.error("Delete failed:", getBlaxelErrorMessage(err) ?? err);
+  throw err;
+}
+```
+
+```python Python
+import asyncio
+
+from blaxel.core import BlaxelError
+from blaxel.core.client import client
+from blaxel.core.client.api.secrets.delete_kms import asyncio as delete_kms
+
+
+async def main():
+    try:
+        await delete_kms("my-kms", client=client)
+    except BlaxelError as e:
+        raise SystemExit(f"Delete failed: {e}")
+
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+<CardGroup cols={2}>
+  <Card title="Workspace secrets" icon="key" href="./Dedicated-proxy-secrets">
+    Reference a secret from a routing rule and set its TTL.
+  </Card>
+  <Card title="Network controls" icon="shield" href="./Dedicated-proxy-network">
+    Force every sandbox of the workspace through the proxy.
+  </Card>
+</CardGroup>
