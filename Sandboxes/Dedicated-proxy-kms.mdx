@@ -405,7 +405,7 @@ A sandbox created with the label `team: payments` then decrypts in a session tag
 You stay in control of the key. Any of these stops injection for the secrets stored with it:
 
 - Disable the key, or deny the role in AWS. The next decrypt fails, and the request that needed it fails with it.
-- Detach the KMS from the proxy
+- Detach the KMS from the proxy. Requests are then sent without the secret.
 - [Stop the proxy](./Dedicated-proxy#stop-a-proxy). This also drops the values it already decrypted.
 
 Values that the proxy already decrypted stay in its memory until their [TTL](./Dedicated-proxy-secrets#set-how-long-a-value-stays-in-memory) ends. Use a `ttl` of `0s` for a secret that must stop working the moment the key refuses.
