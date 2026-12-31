@@ -18,13 +18,13 @@ The proxy mode is a workspace setting that decides how the sandboxes of the work
 |---|---|
 | `default` | A sandbox runs through the proxy only when it sets proxy or domain filter settings |
 | `forced` | Every sandbox created in the workspace runs through the proxy, whatever its creator asks for |
-| `off` | The dedicated proxies of the workspace are stopped, and sandboxes cannot use the proxy |
+| `lockdown` | Emergency stop: the dedicated proxies of the workspace are stopped, and sandboxes cannot use the proxy |
 
 <Tabs>
   <Tab title="Console">
     - Log in to the [Blaxel Console](https://app.blaxel.ai/).
     - Go to **Workspace Settings** > **Sandbox settings**.
-    - Set **Network proxy** to **Default**, **Forced**, or **Off**.
+    - Set **Network proxy** to **Default**, **Forced**, or **Lockdown**.
   </Tab>
   <Tab title="SDK">
     The mode is the `runtime.sandbox.proxyMode` field of the workspace. Read the workspace, set the field, and send the workspace back.
@@ -112,12 +112,12 @@ Sandboxes that exist when the mode changes are left as they are. To check a sand
   Forced mode restricts forks. A forced sandbox can only be forked to another sandbox, and the fork is forced too. A fork to an application is refused, and so is the fork of a sandbox that does not run through the proxy behind the `proxy` firewall ruleset, such as one created before the mode was set.
 </Warning>
 
-### Off mode
+### Lockdown mode
 
-In `off` mode:
+Use `lockdown` as an emergency stop, for example when you suspect a credential leak. In `lockdown` mode:
 
 - The dedicated proxies of the workspace are stopped. They keep their settings, and their status is `DEACTIVATED`.
-- Nothing deploys a proxy while the mode is `off`
+- Nothing deploys a proxy while the mode is `lockdown`
 - A sandbox with proxy settings is refused when it is created or updated. It never runs without its proxy.
 - A sandbox that already runs through a proxy keeps its settings, and its requests through the proxy fail until the proxies run again
 
