@@ -279,6 +279,7 @@ A proxy can send its outbound traffic through a [dedicated egress gateway](../In
 - The workspace needs the dedicated egress IPs feature
 - The gateway must be in the region of the proxy and deployed
 - The gateway is chosen when the proxy is created and cannot be changed afterwards
+- A proxy on a gateway reaches upstream services over IPv4 only. A destination that is only reachable over IPv6 cannot be reached through it.
 
 In the Blaxel Console, select the gateway in the **Create proxy** form. With the SDK, pass its name as `egressGateway`:
 
