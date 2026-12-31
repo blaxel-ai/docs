@@ -5,7 +5,7 @@ tag: 'private preview'
 ---
 
 <Note>
-  This feature is currently in private preview and may change. It must be enabled for your workspace: [contact Blaxel](https://blaxel.ai/contact) to request access. Use a workspace separate from your production one while you evaluate it.
+  This feature is currently in private preview and is not recommended for production use. It must be enabled for your workspace: [contact us on Discord](https://discord.gg/CsWKUZUHFQ) or [request access](https://blaxel.ai/contact?message=I%20want%20to%20get%20preview%20access%20to%20dedicated%20proxies%20for%20the%20following%20use%20case%3A).
 </Note>
 
 A dedicated proxy is an agent proxy that runs for your workspace, in one region. The sandboxes that use it send their outbound traffic through it, and it injects [workspace secrets](./Dedicated-proxy-secrets) into their requests.
@@ -35,12 +35,13 @@ A proxy belongs to one region. A sandbox can only use a proxy of its own region.
 
 <Tabs>
   <Tab title="Console">
-    - Open the [Blaxel Console](https://app.blaxel.ai) and go to Agent proxies.
-    - Select Create proxy.
-    - Enter a name and pick the region.
-    - Optionally pick an egress gateway. See [Use dedicated egress IPs](#use-dedicated-egress-ips).
+    - Log in to the [Blaxel Console](https://app.blaxel.ai/).
+    - Click **Agent proxies** in the left navigation menu.
+    - Click **Create proxy**.
+    - Enter a name and select the region.
+    - Optionally, select an egress gateway. See [Use dedicated egress IPs](#use-dedicated-egress-ips).
 
-    The Console does not set `lockDestinations` or `sessionTags`, and does not attach a KMS. Use the SDK or the API for those.
+    The Blaxel Console does not set `lockDestinations` or `sessionTags`, and does not attach a KMS. Use the SDK or the API for those.
   </Tab>
   <Tab title="SDK">
     <CodeGroup>
@@ -83,15 +84,15 @@ A proxy belongs to one region. A sandbox can only use a proxy of its own region.
 
 `create` fails with HTTP 409 when a proxy with the same name exists. Use `createIfNotExists` (`create_if_not_exists` in Python) to get the existing proxy instead. The existing proxy is returned as it is: the settings you pass are not applied to it.
 
-| Field | Description |
-|---|---|
-| `name` | Lowercase letters, digits, and hyphens. At most 49 characters. Must not start with `default-`. Cannot be changed. |
-| `region` | Region where the proxy runs. Defaults to the `BL_REGION` environment variable. Fixed at creation. |
-| `displayName` | Name shown in the Console. At most 63 characters. |
-| `egressGateway` | Egress gateway the proxy's outbound traffic leaves through. Fixed at creation. |
-| `lockDestinations` | When `true`, sandbox updates cannot change the destinations of a routing rule. Set at creation. |
-| `sessionTags` | Sandbox label keys passed as AWS session tags. See [session tags](./Dedicated-proxy-kms#scope-decrypts-per-sandbox-with-session-tags). Fixed at creation. |
-| `leafCertificateLifetime` | How long the certificates the proxy presents to sandboxes stay valid. From `1h` to `168h`. Defaults to `24h`. |
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` / `str` | Lowercase letters, digits, and hyphens. At most 49 characters. Must not start with `default-`. Cannot be changed. |
+| `region` | `string` / `str` | Region where the proxy runs. Defaults to the `BL_REGION` environment variable. Fixed at creation. |
+| `displayName` | `string` / `str` | Name shown in the Blaxel Console. At most 63 characters. |
+| `egressGateway` | `string` / `str` | Egress gateway the proxy's outbound traffic leaves through. Fixed at creation. |
+| `lockDestinations` | `boolean` / `bool` | When `true`, sandbox updates cannot change the destinations of a routing rule. Set at creation. |
+| `sessionTags` | `string[]` / `list[str]` | Sandbox label keys passed as AWS session tags. See [session tags](./Dedicated-proxy-kms#scope-decrypts-per-sandbox-with-session-tags). Fixed at creation. |
+| `leafCertificateLifetime` | `string` / `str` | How long the certificates the proxy presents to sandboxes stay valid. From `1h` to `168h`. Defaults to `24h`. |
 
 In Python, the same fields use snake case: `display_name`, `egress_gateway`, `lock_destinations`, `session_tags`, `leaf_certificate_lifetime`.
 
@@ -101,7 +102,7 @@ A new proxy is not running. Deploy it ahead of its first use. Without this step,
 
 <Tabs>
   <Tab title="Console">
-    Open Agent proxies, select the proxy, and select Deploy.
+    In the [Blaxel Console](https://app.blaxel.ai/), go to **Agent proxies**, open the proxy, and click **Deploy**.
   </Tab>
   <Tab title="SDK">
     <CodeGroup>
@@ -279,7 +280,7 @@ A proxy can send its outbound traffic through a [dedicated egress gateway](../In
 - The gateway must be in the region of the proxy and deployed
 - The gateway is chosen when the proxy is created and cannot be changed afterwards
 
-In the Console, pick the gateway in the Create proxy form. With the SDK, pass its name as `egressGateway`:
+In the Blaxel Console, select the gateway in the **Create proxy** form. With the SDK, pass its name as `egressGateway`:
 
 <CodeGroup>
 

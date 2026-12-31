@@ -5,7 +5,7 @@ tag: 'private preview'
 ---
 
 <Note>
-  This feature is currently in private preview and may change. It must be enabled for your workspace: [contact Blaxel](https://blaxel.ai/contact) to request access.
+  This feature is currently in private preview and is not recommended for production use. It must be enabled for your workspace: [contact us on Discord](https://discord.gg/CsWKUZUHFQ) or [request access](https://blaxel.ai/contact?message=I%20want%20to%20get%20preview%20access%20to%20dedicated%20proxies%20for%20the%20following%20use%20case%3A).
 </Note>
 
 A proxy only protects the traffic that goes through it. This page covers the settings that decide which traffic that is: the workspace proxy mode, the firewall rulesets of a sandbox, domain filters, and passthrough.
@@ -22,8 +22,9 @@ The proxy mode is a workspace setting that decides how the sandboxes of the work
 
 <Tabs>
   <Tab title="Console">
-    - Open the [Blaxel Console](https://app.blaxel.ai) and go to the workspace Settings.
-    - Under Sandbox settings, set Network proxy to Default, Forced, or Off.
+    - Log in to the [Blaxel Console](https://app.blaxel.ai/).
+    - Go to **Workspace Settings** > **Sandbox settings**.
+    - Set **Network proxy** to **Default**, **Forced**, or **Off**.
   </Tab>
   <Tab title="SDK">
     The mode is the `runtime.sandbox.proxyMode` field of the workspace. Read the workspace, set the field, and send the workspace back.

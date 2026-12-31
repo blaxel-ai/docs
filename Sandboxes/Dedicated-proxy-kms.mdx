@@ -5,7 +5,7 @@ tag: 'private preview'
 ---
 
 <Note>
-  This feature is currently in private preview and may change. It must be enabled for your workspace: [contact Blaxel](https://blaxel.ai/contact) to request access.
+  This feature is currently in private preview and is not recommended for production use. It must be enabled for your workspace: [contact us on Discord](https://discord.gg/CsWKUZUHFQ) or [request access](https://blaxel.ai/contact?message=I%20want%20to%20get%20preview%20access%20to%20dedicated%20proxies%20for%20the%20following%20use%20case%3A).
 </Note>
 
 By default, [workspace secrets](./Dedicated-proxy-secrets) are encrypted with a key managed by Blaxel, the `default` KMS. You can register an AWS KMS key of your own instead. You then encrypt each secret yourself, before you send it. Blaxel stores the ciphertext and never reads it. Only the proxy decrypts it, with your key, when a request needs it.
@@ -26,10 +26,11 @@ Registering a KMS gives Blaxel the ARN of the key and the ARN of the role. It do
 
 <Tabs>
   <Tab title="Console">
-    - Open the [Blaxel Console](https://app.blaxel.ai) and go to Secrets > KMS.
-    - Select Add KMS.
+    - Log in to the [Blaxel Console](https://app.blaxel.ai/).
+    - Go to **Secrets** > **KMS**.
+    - Click **Add KMS**.
     - Enter a name, the key ARN, and the role ARN.
-    - Open Trust details on the new line. It shows the issuer, audience, and subject to use in AWS.
+    - Click **Trust details** on the new line. It shows the issuer, audience, and subject to use in AWS.
   </Tab>
   <Tab title="SDK">
     <CodeGroup>
@@ -164,7 +165,7 @@ Finally, allow the role to decrypt with the key. Allow `kms:Decrypt` only, and r
 
 ## Attach the KMS to a proxy
 
-A proxy decrypts secrets only with the KMS attached to it. Attach your KMS to the proxy that the sandboxes use. The Console cannot attach a KMS: use the SDK or the API.
+A proxy decrypts secrets only with the KMS attached to it. Attach your KMS to the proxy that the sandboxes use. The Blaxel Console cannot attach a KMS: use the SDK or the API.
 
 <CodeGroup>
 
@@ -354,7 +355,7 @@ asyncio.run(main())
 
 By default, a proxy opens one role session that all its sandboxes share. A proxy created with `sessionTags` opens one role session per sandbox instead, and passes the sandbox's labels as AWS session tags. Your IAM policies can then decide per sandbox with `aws:PrincipalTag`.
 
-`sessionTags` lists the label keys to pass, 4 at most. It is fixed when the proxy is created, and the Console does not set it.
+`sessionTags` lists the label keys to pass, 4 at most. It is fixed when the proxy is created, and the Blaxel Console does not set it.
 
 <CodeGroup>
 
