@@ -58,6 +58,7 @@ A code that more than one service returns has a row in each table. In messages, 
 | <span id="workspace-not-found-gateway"></span>`WORKSPACE_NOT_FOUND` | 404 | No | Workspace couldn't be resolved for a deployment-subdomain request. Also returned by the [control plane](#workspace-not-found), with its own row. |
 | <span id="workload-unavailable"></span>`WORKLOAD_UNAVAILABLE` | 404 | **Yes** | Workload exists but no healthy replica is currently serving it |
 | <span id="workload-failed"></span>`WORKLOAD_FAILED` | 503 | No | Workload failed permanently on the compute plane; create a new one instead of retrying |
+| <span id="workload-deleted"></span>`WORKLOAD_DELETED` | 410 | No | Workload was deleted; create a new one instead of retrying |
 | <span id="authentication-required-gateway"></span>`AUTHENTICATION_REQUIRED` | 401 | No | Credentials missing. Also returned by the [control plane](#authentication-required), with its own row. |
 | <span id="authentication-failed-gateway"></span>`AUTHENTICATION_FAILED` | 401 | No | Credentials present but invalid or rejected. Also returned by the [control plane](#authentication-failed), with its own row. |
 | <span id="token-revoked-gateway"></span>`TOKEN_REVOKED` | 401 | No | Token was valid but has been revoked since it was issued. Also returned by the [control plane](#token-revoked), with its own row. |
