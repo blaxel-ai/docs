@@ -305,7 +305,7 @@ asyncio.run(main())
 Reference the secret from a routing rule as you would any [workspace secret](./Dedicated-proxy-secrets#reference-a-secret-from-a-routing-rule). Delete the plaintext and ciphertext files once the secret is stored.
 
 <Warning>
-  Set `destinations` even when the context contains the host. The proxy enforces destinations too, and a secret without destinations can be sent to every host.
+  Set `destinations` even when the context contains the host. A secret is only sent where a routing rule references it, and its destinations limit the hosts those rules can send it to. Without destinations, any routing rule in the workspace can send the secret to any host.
 </Warning>
 
 ## Check the KMS status
