@@ -1,6 +1,6 @@
 ---
 title: 'Dedicated proxies'
-description: 'Create, deploy, upgrade, stop, and delete a dedicated agent proxy that serves only the sandboxes of your Blaxel workspace.'
+description: 'Create, upgrade, stop, and delete a dedicated agent proxy that serves only the sandboxes of your Blaxel workspace.'
 tag: 'private preview'
 ---
 
@@ -96,61 +96,16 @@ A proxy belongs to one region. A sandbox can only use a proxy of its own region.
 
 In Python, the same fields use snake case: `display_name`, `egress_gateway`, `lock_destinations`, `session_tags`, `leaf_certificate_lifetime`.
 
-## Deploy a proxy
+## Proxy status
 
-A new proxy is not running. Deploy it ahead of its first use. Without this step, the first sandbox that uses the proxy deploys it.
-
-<Tabs>
-  <Tab title="Console">
-    In the [Blaxel Console](https://app.blaxel.ai/), go to **Agent proxies**, open the proxy, and click **Deploy**.
-  </Tab>
-  <Tab title="SDK">
-    <CodeGroup>
-
-    ```typescript TypeScript
-    import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
-
-    try {
-      await ProxyInstance.deploy("my-proxy");
-      const proxy = await ProxyInstance.waitForStatus("my-proxy", ["DEPLOYED"]);
-      console.log(proxy.status);
-    } catch (err) {
-      console.error("Deploy failed:", getBlaxelErrorMessage(err) ?? err);
-      throw err;
-    }
-    ```
-
-    ```python Python
-    import asyncio
-
-    from blaxel.core import BlaxelError, ProxyInstance
-
-
-    async def main():
-        try:
-            proxy = await ProxyInstance.deploy("my-proxy")
-            proxy = await proxy.wait()
-        except (BlaxelError, TimeoutError) as e:
-            raise SystemExit(f"Deploy failed: {e}")
-        if proxy.status != "DEPLOYED":
-            raise SystemExit(f"Proxy is {proxy.status}")
-
-
-    asyncio.run(main())
-    ```
-
-    </CodeGroup>
-  </Tab>
-</Tabs>
-
-The deploy call returns once the deploy is requested. `waitForStatus` reads the proxy until it reaches the status you ask for, and throws when the proxy is `FAILED` or when the timeout passes (120 seconds by default). In Python, `wait` returns when the proxy leaves `DEPLOYING`, so check the final status.
+A new proxy is not running. The first sandbox that uses it deploys it, so there is no deploy step before its first use.
 
 | Status | Meaning |
 |---|---|
 | `DEACTIVATED` | Not running. A proxy has this status before its first deploy, after a reset, and while the workspace [proxy mode](./Dedicated-proxy-network#workspace-proxy-mode) is `off`. |
 | `DEPLOYING` | Starting |
 | `DEPLOYED` | Running |
-| `FAILED` | Could not start, or stopped running. Deploy it again. |
+| `FAILED` | Could not start, or stopped running. [Deploy it again](#start-a-stopped-proxy). |
 | `DELETING` | Being deleted |
 
 ## Use a proxy from a sandbox
@@ -375,7 +330,7 @@ asyncio.run(main())
 
 </CodeGroup>
 
-A proxy that is not `DEPLOYED` cannot be upgraded: the call is refused with HTTP 409. Deploy it instead.
+A proxy that is not `DEPLOYED` cannot be upgraded: the call is refused with HTTP 409. [Deploy it](#start-a-stopped-proxy) instead.
 
 ## Stop a proxy
 
@@ -417,9 +372,58 @@ A reset has the following effects:
 - The proxy stops and drops everything it holds in memory: decrypted secret values, cached credentials, and open connections
 - The proxy keeps its settings and its status becomes `DEACTIVATED`
 - Requests from the sandboxes that use it fail until the proxy runs again
-- Nothing restarts it automatically. Deploy it again when you are ready.
+- Nothing restarts it automatically
 
 The call is refused with HTTP 409 when the proxy was never deployed, is being deleted, or could not be stopped yet. In the last case, send the reset again.
+
+### Start a stopped proxy
+
+Deploy the proxy to run it again after a reset or a failure.
+
+<Tabs>
+  <Tab title="Console">
+    In the [Blaxel Console](https://app.blaxel.ai/), go to **Agent proxies**, open the proxy, and click **Deploy**.
+  </Tab>
+  <Tab title="SDK">
+    <CodeGroup>
+
+    ```typescript TypeScript
+    import { ProxyInstance, getBlaxelErrorMessage } from "@blaxel/core";
+
+    try {
+      await ProxyInstance.deploy("my-proxy");
+      const proxy = await ProxyInstance.waitForStatus("my-proxy", ["DEPLOYED"]);
+      console.log(proxy.status);
+    } catch (err) {
+      console.error("Deploy failed:", getBlaxelErrorMessage(err) ?? err);
+      throw err;
+    }
+    ```
+
+    ```python Python
+    import asyncio
+
+    from blaxel.core import BlaxelError, ProxyInstance
+
+
+    async def main():
+        try:
+            proxy = await ProxyInstance.deploy("my-proxy")
+            proxy = await proxy.wait()
+        except (BlaxelError, TimeoutError) as e:
+            raise SystemExit(f"Deploy failed: {e}")
+        if proxy.status != "DEPLOYED":
+            raise SystemExit(f"Proxy is {proxy.status}")
+
+
+    asyncio.run(main())
+    ```
+
+    </CodeGroup>
+  </Tab>
+</Tabs>
+
+The deploy call returns once the deploy is requested. `waitForStatus` reads the proxy until it reaches the status you ask for, and throws when the proxy is `FAILED` or when the timeout passes (120 seconds by default). In Python, `wait` returns when the proxy leaves `DEPLOYING`, so check the final status.
 
 ## Delete a proxy
 

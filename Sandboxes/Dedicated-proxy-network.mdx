@@ -125,7 +125,7 @@ Going back to `default` or `forced` deploys the stopped proxies again.
 
 ## Block direct DNS
 
-A sandbox behind the `proxy` firewall ruleset can still resolve names through the platform DNS resolver. DNS queries are a known way to leak data. Add `no-dns` to the firewall rulesets to block DNS from the sandbox, on port 53.
+A sandbox behind the `proxy` firewall ruleset can still resolve names through the platform DNS resolver. Add `no-dns` to the firewall rulesets to block DNS from the sandbox, on port 53.
 
 The proxy resolves names itself, so HTTP and HTTPS requests through the proxy keep working.
 
@@ -351,7 +351,7 @@ Passthrough supports wildcards such as `*.example.com`. It differs from `bypass`
 
 <CardGroup cols={2}>
   <Card title="Dedicated proxies" icon="server" href="./Dedicated-proxy">
-    Create, deploy, upgrade, and stop a proxy.
+    Create, upgrade, and stop a proxy.
   </Card>
   <Card title="Domain filtering" icon="filter" href="./Proxy-domains">
     Review the pattern syntax for methods, domains, and paths.
